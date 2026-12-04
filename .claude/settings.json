@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json.schemastore.org/claude-code-settings.json",
+    "permissions": {
+        "allow": [
+            "Bash(npm run typecheck *)",
+            "Bash(npm run check:all *)",
+            "Bash(npm run check:web *)",
+            "Bash(npm run check:docs *)",
+            "Bash(npm run check:agent-rules *)",
+            "Bash(npm run test:web *)",
+            "Bash(npm test *)",
+            "Bash(spaceboy whoami *)",
+            "Bash(spaceboy projects list *)",
+            "Bash(spaceboy projects show *)",
+            "Bash(spaceboy deploys *)",
+            "Bash(spaceboy logs *)",
+            "Bash(spaceboy cicd *)",
+            "Bash(spaceboy db tables *)",
+            "Bash(spaceboy db migrations *)",
+            "Bash(spaceboy secrets list *)",
+            "Bash(spaceboy billing show *)"
+        ],
+        "ask": [
+            "Bash(spaceboy push *)",
+            "Bash(spaceboy deploy *)",
+            "Bash(spaceboy undeploy *)",
+            "Bash(spaceboy projects delete *)",
+            "Bash(spaceboy secrets set *)",
+            "Bash(spaceboy secrets delete *)",
+            "Bash(spaceboy db query *)",
+            "Bash(spaceboy billing buy *)",
+            "Bash(spaceboy billing publish *)",
+            "Bash(spaceboy billing capacity *)",
+            "Bash(spaceboy topup *)",
+            "Bash(spaceboy build *)",
+            "Bash(git push *)"
+        ]
+    }
+}

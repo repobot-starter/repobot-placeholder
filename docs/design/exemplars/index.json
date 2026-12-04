@@ -1,0 +1,32 @@
+{
+    "$comment": "Exemplar index (docs/design/exemplars/README.md). minimumScreens mirrors scripts/design/config.json minScreens; recipes are the data-region lists D11 compares tier-S recipe screens with; anchors and tokens fill in when the exemplar images land. console/console-kit is captured from the starter's own /theme/console: it has no anchor (it is not scored) and no tokens entry (it wears the starter default theme, which DX3 already compares against).",
+    "minimumScreens": {
+        "console": 6,
+        "consumer": 5,
+        "marketplace": 7,
+        "live-ops": 4,
+        "docs": 4,
+        "tool": 2,
+        "landing": 1
+    },
+    "recipes": {
+        "list": ["page-head", "toolbar", "table", "pager"],
+        "detail": ["page-head", "facts", "sections"],
+        "settings": ["page-head", "sections"]
+    },
+    "anchors": {},
+    "tokens": [],
+    "exemplars": {
+        "console": [
+            "console-kit (console/console-kit/: home, list, new, record at 1440 and 390; home-dark)",
+            "zfreight console",
+            "zpdf console",
+            "Alder",
+            "Wend dispatch lists"
+        ],
+        "consumer": ["Wend rider (Daybreak)", "Wend driver", "Wend (Night line)"],
+        "landing": ["Wend landing", "Timbereye marketing", "zfreight and zpdf home pages"],
+        "live-ops": ["Wend dispatch", "Alder dispatch"],
+        "docs": ["zpdf docs", "zfreight docs"]
+    }
+}

@@ -1,0 +1,179 @@
+{
+    "$comment": "data-region names and boxes [x, y, width, height] in CSS pixels, per screen and width, from /theme/console.",
+    "screens": {
+        "home": {
+            "390": [
+                {
+                    "region": "page-head",
+                    "box": [16, 80, 358, 126]
+                },
+                {
+                    "region": "stats",
+                    "box": [16, 226, 358, 189]
+                },
+                {
+                    "region": "table",
+                    "box": [17, 543, 356, 1201]
+                }
+            ],
+            "1440": [
+                {
+                    "region": "page-head",
+                    "box": [264, 88, 1056, 59]
+                },
+                {
+                    "region": "stats",
+                    "box": [264, 167, 1056, 95]
+                },
+                {
+                    "region": "table",
+                    "box": [265, 351, 1054, 291]
+                }
+            ]
+        },
+        "home-dark": {
+            "390": [
+                {
+                    "region": "page-head",
+                    "box": [16, 80, 358, 126]
+                },
+                {
+                    "region": "stats",
+                    "box": [16, 226, 358, 189]
+                },
+                {
+                    "region": "table",
+                    "box": [17, 543, 356, 1201]
+                }
+            ],
+            "1440": [
+                {
+                    "region": "page-head",
+                    "box": [264, 88, 1056, 59]
+                },
+                {
+                    "region": "stats",
+                    "box": [264, 167, 1056, 95]
+                },
+                {
+                    "region": "table",
+                    "box": [265, 351, 1054, 291]
+                }
+            ]
+        },
+        "list": {
+            "390": [
+                {
+                    "region": "page-head",
+                    "box": [16, 80, 358, 104]
+                },
+                {
+                    "region": "list",
+                    "box": [16, 204, 358, 1967]
+                },
+                {
+                    "region": "toolbar",
+                    "box": [17, 205, 356, 93]
+                },
+                {
+                    "region": "table",
+                    "box": [17, 298, 356, 1872]
+                }
+            ],
+            "1440": [
+                {
+                    "region": "page-head",
+                    "box": [264, 88, 1056, 59]
+                },
+                {
+                    "region": "list",
+                    "box": [264, 167, 1056, 486]
+                },
+                {
+                    "region": "toolbar",
+                    "box": [265, 168, 1054, 57]
+                },
+                {
+                    "region": "table",
+                    "box": [265, 225, 1054, 427]
+                },
+                {
+                    "region": "pager",
+                    "box": [265, 603, 1054, 49]
+                }
+            ]
+        },
+        "new": {
+            "390": [
+                {
+                    "region": "page-head",
+                    "box": [16, 80, 358, 104]
+                },
+                {
+                    "region": "list",
+                    "box": [16, 204, 358, 1967]
+                },
+                {
+                    "region": "toolbar",
+                    "box": [17, 205, 356, 93]
+                },
+                {
+                    "region": "table",
+                    "box": [17, 298, 356, 1872]
+                }
+            ],
+            "1440": [
+                {
+                    "region": "page-head",
+                    "box": [264, 88, 1056, 59]
+                },
+                {
+                    "region": "list",
+                    "box": [264, 167, 1056, 486]
+                },
+                {
+                    "region": "toolbar",
+                    "box": [265, 168, 1054, 57]
+                },
+                {
+                    "region": "table",
+                    "box": [265, 225, 1054, 427]
+                },
+                {
+                    "region": "pager",
+                    "box": [265, 603, 1054, 49]
+                }
+            ]
+        },
+        "record": {
+            "390": [
+                {
+                    "region": "page-head",
+                    "box": [16, 80, 358, 132]
+                },
+                {
+                    "region": "facts",
+                    "box": [16, 232, 358, 213]
+                },
+                {
+                    "region": "sections",
+                    "box": [16, 464, 358, 681]
+                }
+            ],
+            "1440": [
+                {
+                    "region": "page-head",
+                    "box": [264, 88, 1056, 86]
+                },
+                {
+                    "region": "facts",
+                    "box": [264, 194, 1056, 85]
+                },
+                {
+                    "region": "sections",
+                    "box": [264, 300, 1056, 296]
+                }
+            ]
+        }
+    }
+}
