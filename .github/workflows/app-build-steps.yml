@@ -1,0 +1,55 @@
+# Runs the build workflows' platform-owned helper steps on the runner images
+# the builds use: macos-15 (iOS) and ubuntu-latest (Android). The static
+# checks in scripts/app-build-repo.test.mjs read the YAML; this executes it.
+# On 2026-12-09 every iOS build failed in "Stamp app icon" because the macOS
+# image's Python refuses a system-wide pip install (PEP 668), which no static
+# check could see.
+#
+# Path-filtered: a change that touches none of these files costs nothing.
+name: App build steps
+
+on:
+    pull_request:
+        paths:
+            - ".github/workflows/ios-build.yml"
+            - ".github/workflows/android-build.yml"
+            - ".github/app-build-repo/workflows/**"
+            - ".github/workflows/app-build-steps.yml"
+            - "scripts/lib/stamp-app-icon.py"
+            - "scripts/app-icon-step.test.mjs"
+    push:
+        branches: [main]
+        paths:
+            - ".github/workflows/ios-build.yml"
+            - ".github/workflows/android-build.yml"
+            - ".github/app-build-repo/workflows/**"
+            - ".github/workflows/app-build-steps.yml"
+            - "scripts/lib/stamp-app-icon.py"
+            - "scripts/app-icon-step.test.mjs"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: app-build-steps-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    stamp-app-icon:
+        name: Stamp app icon step (${{ matrix.runner }})
+        strategy:
+            fail-fast: false
+            matrix:
+                runner: [macos-15, ubuntu-latest]
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 20
+            # Only the YAML parser the test needs; the full install is not.
+            - run: npm install --no-save --no-package-lock --ignore-scripts yaml@2
+            - name: Run each workflow's "Stamp app icon" step as written
+              run: npm run test:app-icon-step

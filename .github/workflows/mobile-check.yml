@@ -1,0 +1,71 @@
+# Pull-request check for the native apps: an unsigned debug build of the
+# Android app plus its unit tests (Linux), and a parse of the iOS app's
+# Info.plist and privacy manifest. No keystore, no signing, no secrets: the
+# signed builds stay in android-build.yml / ios-build.yml, which the platform
+# dispatches.
+#
+# Path-filtered so a pull request that touches no native code costs nothing
+# (this workflow also ships inside every project composed from the kernel).
+# The full iOS build is deliberately not here: macOS minutes cost about ten
+# times Linux ones, and the plist checks below cover what changes most.
+name: Mobile check
+
+on:
+    pull_request:
+        paths:
+            - "android/**"
+            - "ios/App/**"
+            - "Graphql/**"
+            - ".github/workflows/mobile-check.yml"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: mobile-check-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    android:
+        name: Android debug build + unit tests
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 17
+            - uses: gradle/actions/setup-gradle@v4
+            - name: Compose the GraphQL schema from this checkout
+              run: cd android && ./prebuild.sh
+            - name: Assemble the development debug APK (unsigned debug key)
+              run: cd android && ./gradlew --no-daemon :app:assembleDevelopmentDebug
+            - name: Unit tests
+              run: cd android && ./gradlew --no-daemon :app:testDevelopmentDebugUnitTest
+
+    ios-plists:
+        name: iOS Info.plist and privacy manifest parse
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@v4
+            - name: Parse and check the plists
+              run: |
+                  python3 - <<'PY'
+                  import plistlib, sys
+                  info = plistlib.load(open("ios/App/Info.plist", "rb"))
+                  privacy = plistlib.load(open("ios/App/PrivacyInfo.xcprivacy", "rb"))
+                  problems = []
+                  if info.get("ITSAppUsesNonExemptEncryption") is not False:
+                      problems.append("Info.plist: ITSAppUsesNonExemptEncryption must be false (exempt HTTPS only)")
+                  if privacy.get("NSPrivacyTracking") is not False:
+                      problems.append("PrivacyInfo.xcprivacy: NSPrivacyTracking must be declared")
+                  for entry in privacy.get("NSPrivacyAccessedAPITypes", []):
+                      if not entry.get("NSPrivacyAccessedAPITypeReasons"):
+                          problems.append(f"PrivacyInfo.xcprivacy: {entry.get('NSPrivacyAccessedAPIType')} has no reason")
+                  for problem in problems:
+                      print(problem)
+                  sys.exit(1 if problems else 0)
+                  PY

@@ -1,0 +1,18 @@
+Subject: A new access token was created on Northlight Lists
+
+A new access token was created
+
+An access token was just created for your account on Northlight Lists. Scripts, bots and other tools use it to act as you.
+
+Name (as entered): Nightly export
+
+Access: read-only. Expires: 2027-03-11.
+
+If you did not create it, revoke it now in Settings, under Access tokens, and change your password.
+
+Review access tokens:
+https://app.example.test/settings
+
+--
+You received this because a token was created for your account on Northlight Lists. Every new token sends this notice.
+Fieldnote · Northgate Works, Inc.

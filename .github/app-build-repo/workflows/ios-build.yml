@@ -1,0 +1,158 @@
+# iOS builds for organizations on per-project billing, run in the
+# PLATFORM-OWNED build repository (not in the project's own repository,
+# where GitHub Actions stays off). Copied as-is into that repository's
+# .github/workflows/ (see ../README.md). Dispatched by the Spaceboy
+# platform (IosBuildService) through the GitHub App, never on push.
+#
+# The platform, not the customer, controls everything that sets the cost of
+# a run: one job, a fixed runner, a fixed timeout. The project's code is
+# checked out at the exact commit the platform resolved, into ./app, with a
+# read-only token for that one repository. Every secret comes from the
+# per-build GitHub environment `build-<build_id>`, which the platform
+# creates before dispatch and deletes when the build ends; the repository
+# itself holds no secrets.
+#
+# Steps mirror the project's own .github/workflows/ios-build.yml, run in
+# ./app. Inputs are only ever read through env (never spliced into a
+# script), because app_name and the URLs come from the customer.
+name: iOS Build (platform)
+run-name: "iOS ${{ inputs.kind }} build ${{ inputs.build_id }}"
+
+on:
+    workflow_dispatch:
+        inputs:
+            kind:
+                description: "Build kind"
+                required: true
+                type: choice
+                options: [testflight]
+            build_id:
+                description: "Platform IosBuild id (correlates the run and names the per-build environment)"
+                required: true
+                type: string
+            repository:
+                description: "The project's repository (owner/name) to check out"
+                required: true
+                type: string
+            commit:
+                description: "The exact commit SHA to build"
+                required: true
+                type: string
+            app_name:
+                description: "Display name stamped into the app"
+                required: true
+                type: string
+            graphql_url:
+                description: "GraphQL endpoint of the target environment (empty for client-only apps)"
+                required: false
+                type: string
+                default: ""
+            web_origin:
+                description: "Public origin of the deployed web app (empty disables billing surfaces)"
+                required: false
+                type: string
+                default: ""
+            bundle_id:
+                description: "Bundle identifier (derived from deploySlug)"
+                required: false
+                type: string
+                default: ""
+
+# One run per build at a time, a second guard behind the platform's
+# one-dispatch claim: a second dispatch of the same build waits for the
+# first instead of running beside it (GitHub keeps at most one pending run
+# per group), and the platform's reconciler cancels it as a stray run.
+concurrency:
+    group: app-build-${{ inputs.build_id }}
+    cancel-in-progress: false
+
+# The run's GITHUB_TOKEN can do nothing: customer code runs in this job and
+# must not be able to read, dispatch or cancel other builds.
+permissions: {}
+
+jobs:
+    testflight:
+        if: inputs.kind == 'testflight'
+        name: TestFlight build + upload
+        runs-on: macos-15
+        timeout-minutes: 60
+        environment: build-${{ inputs.build_id }}
+        defaults:
+            run:
+                working-directory: app
+        steps:
+            - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+              with:
+                  repository: ${{ inputs.repository }}
+                  ref: ${{ inputs.commit }}
+                  token: ${{ secrets.CHECKOUT_TOKEN }}
+                  path: app
+                  persist-credentials: false
+            - name: Select Xcode
+              run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+            - name: Regenerate GraphQL types (schema composed from this checkout)
+              run: cd ios && ./prebuild.sh
+            - name: Stamp dev config
+              env:
+                  APP_NAME: ${{ inputs.app_name }}
+                  GRAPHQL_URL: ${{ inputs.graphql_url }}
+                  WEB_ORIGIN: ${{ inputs.web_origin }}
+              run: python3 scripts/lib/stamp-ios-config.py ios/App/Config/Config.dev.plist
+            # Pillow goes into a throwaway virtual environment: the runner images'
+            # system Python is "externally managed" (PEP 668) and refuses a plain
+            # pip install, which failed every iOS build here (2026-12-09).
+            # scripts/app-icon-step.test.mjs runs this exact step on macOS and Linux.
+            - name: Stamp app icon
+              run: |
+                  python3 -m venv "$RUNNER_TEMP/app-icon-venv"
+                  "$RUNNER_TEMP/app-icon-venv/bin/python" -m pip install --quiet --disable-pip-version-check "pillow>=10"
+                  "$RUNNER_TEMP/app-icon-venv/bin/python" scripts/lib/stamp-app-icon.py
+            # Three steps, one fastlane lane each: the failing step's NAME is
+            # how the platform tells whose side a failure is on (Spaceboy's
+            # App Store Connect preparation and upload, or the project's own
+            # build). A project whose Fastfile predates the split runs its
+            # single testflight_deploy lane in the build step.
+            - name: Prepare App Store Connect via fastlane
+              env:
+                  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+                  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+                  ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APP_DISPLAY_NAME: ${{ inputs.app_name }}
+              run: |
+                  test -n "$ASC_KEY_ID" || { echo "ASC_* secrets are not set (connect Apple in Spaceboy first)"; exit 1; }
+                  test -n "$APP_BUNDLE_ID" || { echo "bundle_id input is required for testflight builds"; exit 1; }
+                  if ! grep -q "lane :testflight_build" ios/fastlane/Fastfile; then echo "Fastfile predates the split lanes; the build step runs testflight_deploy"; exit 0; fi
+                  cd ios && bundle install --quiet && bundle exec fastlane ios testflight_prepare
+            - name: Build signed app via fastlane
+              env:
+                  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+                  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+                  ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APP_DISPLAY_NAME: ${{ inputs.app_name }}
+              run: |
+                  cd ios && bundle install --quiet
+                  if grep -q "lane :testflight_build" fastlane/Fastfile; then
+                      bundle exec fastlane ios testflight_build
+                  else
+                      bundle exec fastlane ios testflight_deploy
+                  fi
+            - name: Upload to TestFlight via fastlane
+              env:
+                  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+                  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+                  ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APP_DISPLAY_NAME: ${{ inputs.app_name }}
+              run: |
+                  if ! grep -q "lane :testflight_build" ios/fastlane/Fastfile; then echo "Fastfile predates the split lanes; testflight_deploy already uploaded"; exit 0; fi
+                  cd ios && bundle exec fastlane ios testflight_upload
+            - name: Publish result artifact
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: testflight-result
+                  path: app/ios/fastlane/testflight-result.json

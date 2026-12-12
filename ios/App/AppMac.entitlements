@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Mac Catalyst only (CODE_SIGN_ENTITLEMENTS[sdk=macosx*]). The Mac App
+	     Store requires the sandbox; the sandbox blocks outgoing connections
+	     unless network.client is granted, so the GraphQL client and sign-in
+	     need it. Camera and microphone match NSCameraUsageDescription and
+	     NSMicrophoneUsageDescription in Info.plist. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>
