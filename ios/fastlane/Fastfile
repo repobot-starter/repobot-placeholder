@@ -1,0 +1,107 @@
+# The project's iOS lane for Spaceboy device builds ("install on your
+# iPhone"). Run by the build workflow's archive job (step "Build unsigned
+# archive via fastlane") on a runner that holds NO signing identity and NO
+# App Store Connect key: this lane builds the Development flavor into an
+# unsigned (ad-hoc signed) .xcarchive. Spaceboy's own code then checks the
+# archive on a separate runner, signs it with the Apple connection's one
+# distribution identity and uploads it to TestFlight; nothing in this file
+# takes part in that.
+#
+# Environment the workflow sets:
+#
+#   APP_BUNDLE_ID          bundle id derived from the environment's
+#                          deploySlug (Spaceboy signs only this bundle id)
+#   SPACEBOY_ARCHIVE_PATH  where the .xcarchive goes
+#
+# The ad-hoc signature carries the app's entitlements (push, and Sign in
+# with Apple when the deploy manifest asks for it) into the archive, where
+# the export reads them when it re-signs. Keep the app free of extensions:
+# Spaceboy signs exactly one app per build.
+
+default_platform(:ios)
+
+# The app target in App.xcodeproj; signing settings go on it alone (as
+# xcargs they would reach the Swift package targets too).
+APP_TARGET = "AppIOS"
+
+platform :ios do
+  desc "Archive the Development flavor, ad-hoc signed, for Spaceboy to sign"
+  lane :testflight_archive do
+    bundle_id = ENV.fetch("APP_BUNDLE_ID")
+
+    # TestFlight rejects duplicate build numbers; a UTC timestamp always
+    # increases and needs no lookup (nor an app record).
+    increment_build_number(
+      xcodeproj: "App.xcodeproj",
+      build_number: Time.now.utc.strftime("%Y%m%d%H%M")
+    )
+
+    write_entitlements(deploy_manifest_auth_methods.include?("apple"))
+    update_code_signing_settings(
+      path: File.expand_path("../App.xcodeproj", __dir__),
+      targets: [APP_TARGET],
+      use_automatic_signing: false,
+      bundle_identifier: bundle_id,
+      code_sign_identity: "-",
+      entitlements_file_path: "App/App.entitlements"
+    )
+    build_app(
+      project: "App.xcodeproj",
+      scheme: development_scheme,
+      archive_path: ENV.fetch("SPACEBOY_ARCHIVE_PATH"),
+      skip_package_ipa: true,
+      skip_profile_detection: true,
+      # The Development scheme archives the Release configuration, whose
+      # flavor is prod; TestFlight dev builds read Config.dev.plist (the
+      # file the workflow stamps) and use the dev auth URL scheme. Ad-hoc
+      # signing ("-") with no team and no profile: never
+      # -allowProvisioningUpdates, never an Apple account.
+      xcargs: [
+        "FLAVOR=dev",
+        "AUTH_URL_SCHEME=baseapp-dev",
+        # The name under the icon: the project's name, when the workflow has it.
+        *(ENV["APP_DISPLAY_NAME"].to_s.empty? ? [] : ["APP_DISPLAY_NAME=#{ENV["APP_DISPLAY_NAME"].shellescape}"]),
+        "AD_HOC_CODE_SIGNING_ALLOWED=YES",
+        "CODE_SIGNING_REQUIRED=NO",
+        "DEVELOPMENT_TEAM=",
+        "PROVISIONING_PROFILE_SPECIFIER=",
+      ].join(" ")
+    )
+  end
+end
+
+# The Development scheme's name: APP_SCHEME in Project.xcconfig (a renamed
+# app's scheme, e.g. RunClub; scripts/rename-app.mjs), else "Development".
+def development_scheme
+  config = File.read(File.expand_path("../Project.xcconfig", __dir__)) rescue ""
+  config[/^APP_SCHEME[ \t]*=[ \t]*([A-Za-z][A-Za-z0-9]*)[ \t]*$/, 1] || "Development"
+end
+
+# The checked-in project carries no entitlements file; write it. Every
+# device build gets push notifications (aps-environment: the push kernel
+# registers APNs device tokens); Sign in with Apple when the pack wants it.
+def write_entitlements(wants_apple_signin)
+  entries = ["<key>aps-environment</key>\n<string>production</string>"]
+  entries << "<key>com.apple.developer.applesignin</key>\n<array>\n<string>Default</string>\n</array>" if wants_apple_signin
+  File.write(File.expand_path("../App/App.entitlements", __dir__), <<~ENTITLEMENTS)
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+    #{entries.join("\n")}
+    </dict>
+    </plist>
+  ENTITLEMENTS
+end
+
+# Sign-in methods from the repo's deploy manifest (repobot.deploy.json at
+# the repo root, one level above ios/). Missing or malformed manifests mean
+# no extra capabilities — the kernel default (email codes) needs none.
+def deploy_manifest_auth_methods
+  manifest_path = File.expand_path("../../repobot.deploy.json", __dir__)
+  return [] unless File.exist?(manifest_path)
+  methods = JSON.parse(File.read(manifest_path))["authMethods"]
+  methods.is_a?(Array) ? methods.select { |method| method.is_a?(String) } : []
+rescue JSON::ParserError
+  []
+end

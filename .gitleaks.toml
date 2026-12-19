@@ -1,0 +1,43 @@
+# Gitleaks config for the CI secret scan (.github/workflows/ci.yml).
+#
+# Extends the default ruleset with allowlists for machine-generated files
+# whose contents pattern-match secrets but aren't: the design-system
+# pristine manifest maps filenames to SHA-256 content hashes, and names
+# like AuthCard.tsx or tokens.css.ts next to a 64-hex value trip the
+# generic-api-key rule — which turned every freshly provisioned project's
+# pipeline red on its very first push.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Machine-generated integrity manifests (values are content hashes) and documented example values (not credentials)"
+# The regexes below are tried against the text a rule matched (key name, value
+# and closing quote), not the whole line, so an example on a line never hides
+# a real key next to it. The `spaceboy push` preflight reads this same file
+# (paths, regexTarget and regexes), so a value passes or fails identically in
+# push and in CI. Keep them RE2-compatible (no lookahead, no backreferences).
+regexTarget = "match"
+paths = [
+    # Any pristine manifest, wherever it lives: the protected-directory set
+    # grows (packs/, web/core/, firebase/functions/src/Services/, …) and
+    # each new manifest re-tripped generic-api-key until someone extended
+    # this list — the path shape is the guarantee, not the directory.
+    '''(^|/)\.pristine-manifest\.json$''',
+    # Test-pinning manifest: test filenames mapped to SHA-256 content
+    # hashes — the same filename-next-to-64-hex shape that already trips
+    # generic-api-key on the pristine manifest. Its arrival turned every
+    # new project's Secret scan red on the initial commit.
+    '''web/app/tests/\.pinned-tests\.json''',
+]
+regexes = [
+    # Idempotency keys are request ids, not credentials: a key named
+    # idempotency-key / idempotencyKey / idempotency_key whose whole value is a
+    # UUID or a short readable slug (words and plain numbers). Anything more
+    # random, or a provider-prefixed token, is still reported.
+    '''(?i)(?:^|[^a-z0-9])idempotency[-_ ]?key["'\]\s]*(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[`'"\s=]{0,5}(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z]{1,20}(?:[-_](?:[a-z]{1,20}|[0-9]{1,14}))*)(?:[`'"\s;]|\\[nr])?$''',
+    # Documentation placeholders (.env.example and docs): the WHOLE value is
+    # one of a closed set of shapes. A placeholder word inside a real-looking
+    # value (Sample9fK2..., redacted8Hq...) is not one.
+    '''(?i)(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[`'"\s=]{0,5}(?:x{4,}(?:[-_]x{4,})*|your(?:[-_](?:[a-z]{1,20}|[0-9]{1,4}))+[-_]here|change[-_]?me|example|sample|placeholder|dummy|redacted|[a-z0-9_-]{0,16}(?:\.\.\.|…))(?:[`'"\s;]|\\[nr])?$''',
+]

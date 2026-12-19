@@ -1,0 +1,11 @@
+/**
+ * The "{{job}}" scheduled job, {{words}}; registered in src/Jobs/JobsRegistry.ts.
+ *
+ * Do the work here or in the {{domain}} domain's service. It must be safe to
+ * run twice and to skip once: each due time runs at most once, and a crash
+ * mid-run is not retried (docs/jobs.md). A throw records the run as FAILED
+ * with its message (`spaceboy jobs runs {{job}}`) and never stops other jobs.
+ */
+export async function {{handlerName}}(): Promise<void> {
+    console.log("{{job}}: ran")
+}

@@ -1,0 +1,5 @@
+-- {{description}}
+-- Applied once, in file-name order, inside a transaction. Never edit this file
+-- after it ships: add a new migration instead. A schema change also changes
+-- the table's Drizzle mirror under src/Data/ (CI's drift check compares them).
+

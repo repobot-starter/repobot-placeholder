@@ -1,0 +1,13 @@
+# A single-use ticket to follow live topics (live/LiveClient.kt).
+mutation LiveTicket($input: LiveTicketInput!) {
+    liveTicket(input: $input) {
+        url
+        ticket
+        expiresTime
+        topics {
+            key
+            resourceId
+            topic
+        }
+    }
+}

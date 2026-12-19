@@ -1,0 +1,13 @@
+# A single-use ticket to follow live topics (App/Live/LiveClient.swift).
+mutation LiveTicket($input: LiveTicketInput!) {
+    liveTicket(input: $input) {
+        url
+        ticket
+        expiresTime
+        topics {
+            key
+            resourceId
+            topic
+        }
+    }
+}

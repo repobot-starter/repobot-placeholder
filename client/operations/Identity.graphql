@@ -1,0 +1,57 @@
+# Operations the typed client exposes. Add a file here per domain (the same
+# operations your script, bot or desktop shell needs), then run
+# `npm run codegen` at the repo root.
+
+query CurrentUser {
+    currentUser {
+        id
+        email
+        displayName
+        account {
+            id
+            name
+        }
+    }
+}
+
+mutation UpdateUser($input: UpdateUserInput!) {
+    updateUser(input: $input) {
+        id
+        displayName
+    }
+}
+
+query AccessTokens {
+    accessTokens {
+        id
+        name
+        displayPrefix
+        readOnly
+        operator
+        status
+        createdTime
+        expiresTime
+        lastUsedTime
+        lastUsedIp
+        lastUsedUserAgent
+    }
+}
+
+mutation CreateAccessToken($input: CreateAccessTokenInput!) {
+    createAccessToken(input: $input) {
+        secret
+        accessToken {
+            id
+            name
+            readOnly
+            expiresTime
+        }
+    }
+}
+
+mutation RevokeAccessToken($input: RevokeAccessTokenInput!) {
+    revokeAccessToken(input: $input) {
+        id
+        status
+    }
+}

@@ -1,0 +1,2174 @@
+# Ai domain: the voice session broker for the talk pack. Chat streaming does
+# not go through GraphQL — it needs a streaming transport, served by the
+# ai__request__chat function (see firebase/functions/src/CloudFunctions/Ai.ts).
+#
+# createAiVoiceSession is public (see publicOperationRootFields in
+# GraphqlServer.ts): the talk surface works without sign-in, mirroring shop.
+# The OpenAI API key never leaves the server — the client only receives a
+# short-lived Realtime client secret.
+
+type AiVoiceSession {
+    "Short-lived secret the native app opens its OpenAI Realtime WebSocket with."
+    clientSecret: String!
+    "When the client secret expires; reconnect by minting a new session."
+    expiresAt: Instant
+    "The realtime model to pass when connecting, e.g. \"gpt-realtime-2\"."
+    model: String!
+    "The voice the session speaks with."
+    voice: String!
+}
+# CFO practice domain: app-level ADVISOR/CLIENT roles, email invites, and the
+# advisor's cross-client view over per-user accounting connections. All
+# operations require an authenticated user; advisor-only operations are
+# role-checked in the service. Statement types are the QuickBooks domain's.
+
+enum CfoRole {
+    ADVISOR
+    CLIENT
+}
+
+enum CfoInviteStatus {
+    PENDING
+    ACCEPTED
+    REVOKED
+}
+
+type CfoMembership {
+    id: Id!
+    role: CfoRole!
+    user: User!
+    joinedTime: Instant!
+}
+
+type CfoInvite {
+    id: Id!
+    "Lowercased; the invitee signs up with this address to join."
+    email: String!
+    role: CfoRole!
+    status: CfoInviteStatus!
+    invitedTime: Instant!
+}
+
+"""
+One member's books: identity plus the live state of their accounting
+connection. The advisor reads every client's; a client reads their own.
+Statement fields resolve lazily — they cost nothing unless selected.
+"""
+type CfoClient {
+    membership: CfoMembership!
+    "The member's accounting connection; null until they connect."
+    connection: QuickBooksConnection
+    "Headline numbers for the member's company; null until they connect."
+    snapshot: QuickBooksCompanySnapshot
+    "Trailing thirteen months of P&L; empty until they connect."
+    profitAndLoss: [QuickBooksProfitAndLossPeriod!]!
+    "Trailing thirteen month-end balance sheets; empty until they connect."
+    balanceSheet: [QuickBooksBalanceSheetPeriod!]!
+}
+
+input CfoInviteClientInput {
+    idempotencyKey: String!
+    email: String!
+    "The product name for the invite email (the composed site's name)."
+    siteName: String!
+    "Where the invite email's button points (the composed site's /login)."
+    signInUrl: String!
+}
+
+input CfoRevokeInviteInput {
+    inviteId: Id!
+}
+
+input CfoConnectMyBooksInput {
+    idempotencyKey: String!
+    "Which accounting provider to connect; defaults to QUICKBOOKS."
+    provider: AccountingProvider
+}
+
+input CfoExportClientStatementsXlsxInput {
+    idempotencyKey: String!
+    "Whose books to export: the advisor may pass any client; a client only themself."
+    clientUserId: Id!
+    "Which statements to include; defaults to ALL."
+    statement: QuickBooksStatementExportKind
+}
+# Letter-of-credit domain: drop an LC PDF for a SWIFT MT700-family breakdown,
+# drop supporting documents against it, and read the discrepancy report. All
+# operations require an authenticated user; rows are strictly per-user
+# (ownership is checked in the service). Ingestion rides the document-intake
+# kernel — real text extraction everywhere, structured extraction from the
+# model on AI deploys and from bundled fixtures in the sandbox.
+
+enum ShipmentTerm {
+    ALLOWED
+    NOT_ALLOWED
+    NOT_STATED
+}
+
+enum CreditDocumentKind {
+    COMMERCIAL_INVOICE
+    BILL_OF_LADING
+    PACKING_LIST
+    OTHER
+}
+
+enum CreditFindingSeverity {
+    OK
+    WARNING
+    DISCREPANCY
+}
+
+"""
+A letter of credit as ingested from the dropped PDF: the fields the credit
+desk actually checks. Dates are ISO yyyy-mm-dd; money follows the kernel
+money rule (integer minor units + ISO currency).
+"""
+type CreditLc {
+    id: Id!
+    "The source PDF in the storage kernel."
+    uploadId: Id!
+    "Field 20, the documentary credit number."
+    reference: String!
+    issuingBank: String
+    applicant: String
+    beneficiary: String
+    "Lowercase ISO currency code, e.g. \"usd\"."
+    currency: String!
+    amountMinorUnits: Int!
+    "Field 39A plus-side tolerance, whole percent."
+    tolerancePercent: Int!
+    issueDate: String
+    expiryDate: String!
+    latestShipmentDate: String
+    "Field 48: days after shipment the documents must be presented within."
+    presentationPeriodDays: Int
+    portOfLoading: String
+    portOfDischarge: String
+    partialShipments: ShipmentTerm!
+    transhipment: ShipmentTerm!
+    goodsDescription: String!
+    "The field 46A documents-required list."
+    documentsRequired: [String!]!
+    ingestedTime: Instant!
+    "Supporting documents dropped against this credit, oldest first."
+    documents: [CreditDocument!]!
+    "The discrepancy report, worst findings first. Deterministic."
+    findings: [CreditFinding!]!
+}
+
+"A supporting document dropped against a letter of credit."
+type CreditDocument {
+    id: Id!
+    uploadId: Id!
+    kind: CreditDocumentKind!
+    fileName: String
+    reference: String
+    "Lowercase ISO currency code, e.g. \"usd\"; null when the document states none."
+    currency: String
+    amountMinorUnits: Int
+    "The bill of lading's shipped-on-board date, ISO yyyy-mm-dd."
+    shipmentDate: String
+    portOfLoading: String
+    portOfDischarge: String
+    goodsDescription: String
+    attachedTime: Instant!
+}
+
+"One check from the discrepancy engine."
+type CreditFinding {
+    "Stable machine code, e.g. AMOUNT_OVER_TOLERANCE."
+    code: String!
+    severity: CreditFindingSeverity!
+    title: String!
+    detail: String!
+    "The document the finding is about; null for LC-level checks."
+    documentId: Id
+}
+
+input CreditIngestLcInput {
+    idempotencyKey: String!
+    "A READY application/pdf upload (the dropped LC)."
+    uploadId: Id!
+}
+
+input CreditAttachDocumentInput {
+    idempotencyKey: String!
+    lcId: Id!
+    "A READY application/pdf upload (the dropped supporting document)."
+    uploadId: Id!
+    "The dropped file's name, for the document list."
+    fileName: String
+}
+
+input CreditRemoveDocumentInput {
+    documentId: Id!
+}
+
+input CreditDeleteLcInput {
+    lcId: Id!
+}
+# Drive domain: the owner-scoped file tree and photo library the Files and
+# Images utility packs share, built on the storage kernel (docs/storage.md).
+# Entries never carry bytes — FILE entries bind a finalized upload; the
+# browser flow is createUpload -> PUT -> finalizeUpload -> registerDriveFile.
+
+enum DriveEntryKind {
+    FILE
+    FOLDER
+}
+
+type DriveEntry {
+    id: Id!
+    name: String!
+    kind: DriveEntryKind!
+    "The parent folder id; null at the library root."
+    parentId: Id
+    starred: Boolean!
+    "Set while the entry sits in the trash; restore clears it."
+    trashedTime: Instant
+    "Photo lens: the EXIF capture time, extracted client-side at upload."
+    capturedTime: Instant
+    caption: String
+    "The bound upload; null for folders."
+    uploadId: Id
+    "The sibling WebP thumbnail's upload; null without one."
+    thumbUploadId: Id
+    "The upload's content type; null for folders."
+    contentType: String
+    "The upload's verified byte count; null for folders."
+    sizeBytes: Int
+    "A ready-to-fetch URL for the bytes (stable when shared, short-lived otherwise); null for folders."
+    fileUrl: String
+    "A ready-to-fetch URL for the thumbnail; null without one."
+    thumbUrl: String
+    "True when the underlying upload is PUBLIC (anyone with the /file URL can read it)."
+    shared: Boolean!
+    createdTime: Instant!
+    updatedTime: Instant!
+}
+
+type DriveEntryConnection {
+    nodes: [DriveEntry]!
+    pageInfo: PageInfo!
+}
+
+input DriveEntryConnectionInput {
+    filters: DriveEntryConnectionFilters
+    connection: ConnectionInput!
+}
+
+input DriveEntryConnectionFilters {
+    "Children of this folder. Overrides rootOnly."
+    folderId: Id
+    "When true (and no folderId), only entries at the library root."
+    rootOnly: Boolean
+    "Case-insensitive substring match across name and caption."
+    search: String
+    kind: DriveEntryKind
+    "True keeps only starred entries."
+    starred: Boolean
+    "True lists the trash; otherwise trashed entries are excluded."
+    inTrash: Boolean
+    "Entries that appear in this album (owner-checked)."
+    albumId: Id
+}
+
+input CreateDriveFolderInput {
+    idempotencyKey: String!
+    fields: CreateDriveFolderFields!
+}
+
+input CreateDriveFolderFields {
+    name: String!
+    "The destination folder; null/omitted creates at the library root."
+    parentId: Id
+}
+
+input RegisterDriveFileInput {
+    idempotencyKey: String!
+    fields: RegisterDriveFileFields!
+}
+
+input RegisterDriveFileFields {
+    "A finalized (READY) upload of the caller's, not yet registered."
+    uploadId: Id!
+    "The destination folder; null/omitted registers at the library root."
+    parentId: Id
+    name: String!
+    "Photo lens: the EXIF capture time the client extracted before finalize."
+    capturedTime: Instant
+    caption: String
+    "Photo lens: a sibling WebP thumbnail filed through the kernel."
+    thumbUploadId: Id
+}
+
+input RenameDriveEntryInput {
+    objectId: Id!
+    idempotencyKey: String!
+    name: String!
+}
+
+input MoveDriveEntryInput {
+    objectId: Id!
+    idempotencyKey: String!
+    "The destination folder; null moves the entry to the library root."
+    parentId: Id
+}
+
+input TrashDriveEntryInput {
+    objectId: Id!
+}
+
+input RestoreDriveEntryInput {
+    objectId: Id!
+}
+
+input DeleteDriveEntryInput {
+    objectId: Id!
+}
+
+input SetDriveEntryStarredInput {
+    objectId: Id!
+    starred: Boolean!
+}
+
+input SetDriveEntryCaptionInput {
+    objectId: Id!
+    "Null clears the caption."
+    caption: String
+}
+
+input ReplaceDriveEntryMediaInput {
+    objectId: Id!
+    idempotencyKey: String!
+    "The freshly filed replacement upload (READY, caller-owned)."
+    uploadId: Id!
+    "The replacement thumbnail; null/omitted drops the old one."
+    thumbUploadId: Id
+}
+
+input ShareDriveEntryInput {
+    objectId: Id!
+    "True flips the underlying upload PUBLIC; false back to PRIVATE."
+    shared: Boolean!
+}
+
+type DriveAlbum {
+    id: Id!
+    name: String!
+    "How many entries the album holds."
+    entryCount: Int!
+    createdTime: Instant!
+    updatedTime: Instant!
+}
+
+input CreateDriveAlbumInput {
+    idempotencyKey: String!
+    fields: CreateDriveAlbumFields!
+}
+
+input CreateDriveAlbumFields {
+    name: String!
+}
+
+input RenameDriveAlbumInput {
+    objectId: Id!
+    idempotencyKey: String!
+    name: String!
+}
+
+input DeleteDriveAlbumInput {
+    objectId: Id!
+}
+
+input AddDriveAlbumEntryInput {
+    idempotencyKey: String!
+    albumId: Id!
+    entryId: Id!
+}
+
+input RemoveDriveAlbumEntryInput {
+    albumId: Id!
+    entryId: Id!
+}
+# The Entry domain: a data-entry workbook the user shapes to their own work.
+# Fields are the user-defined schema (the designer surface); records are the
+# rows. The record form is built dynamically on the backend from the live
+# field definitions (entryRecordCreateFormSchema), so the modal entry form
+# always IS the user's schema — the showcase of backend-driven forms.
+
+type EntryField {
+    id: Id!
+    label: String!
+    "Stable cell key inside a record's valuesJson; derived from the label at create."
+    fieldKey: String!
+    fieldType: EntryFieldType!
+    required: Boolean!
+    "Choices for SELECT fields; null for every other type."
+    options: [String!]
+    "Column order, ascending."
+    position: Int!
+    createdTime: Instant!
+}
+
+enum EntryFieldType {
+    TEXT
+    NUMBER
+    DATE
+    YESNO
+    SELECT
+}
+
+type EntryRecord {
+    id: Id!
+    "The row's cell values, JSON-encoded: { [fieldKey]: string | number | boolean }."
+    valuesJson: String!
+    createdTime: Instant!
+    updatedTime: Instant!
+}
+
+# Connection
+type EntryRecordConnection {
+    nodes: [EntryRecord]!
+    pageInfo: PageInfo!
+}
+
+input EntryRecordConnectionInput {
+    filters: EntryRecordConnectionFilters
+    connection: ConnectionInput!
+}
+
+input EntryRecordConnectionFilters {
+    "Case-insensitive substring match across the record's text cell values."
+    search: String
+}
+
+# Field create/update
+input CreateEntryFieldInput {
+    idempotencyKey: String!
+    fields: CreateEntryFieldFields!
+}
+
+input CreateEntryFieldFields {
+    label: String!
+    fieldType: EntryFieldType!
+    required: Boolean
+    "Choices for SELECT fields; ignored for every other type."
+    options: [String!]
+}
+
+input UpdateEntryFieldInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateEntryFieldFields!
+}
+
+input UpdateEntryFieldFields {
+    label: String
+    required: Boolean
+    options: [String!]
+}
+
+input DeleteEntryFieldInput {
+    objectId: Id!
+}
+
+# Record create/update
+input CreateEntryRecordInput {
+    idempotencyKey: String!
+    fields: CreateEntryRecordFields!
+}
+
+input CreateEntryRecordFields {
+    valuesJson: String!
+}
+
+input UpdateEntryRecordInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateEntryRecordFields!
+}
+
+input UpdateEntryRecordFields {
+    valuesJson: String!
+}
+
+input DeleteEntryRecordInput {
+    objectId: Id!
+}
+# Budgeting domain: budget/forecast templates as month-grids over the
+# owner's live accounting connection. Only the plan is stored — actuals and
+# variance are computed at read time from the live P&L, so the grid never
+# goes stale. All operations require an authenticated user; rows are
+# strictly per-user (ownership is checked in the service).
+
+enum FlowSection {
+    INCOME
+    EXPENSES
+}
+
+"""
+A budget/forecast template: a named grid whose columns are consecutive
+calendar months and whose rows are FlowLines. Money follows the kernel
+money rule (integer minor units + ISO currency).
+"""
+type FlowTemplate {
+    id: Id!
+    name: String!
+    "First grid month as YYYY-MM."
+    startMonth: String!
+    monthCount: Int!
+    "The grid's months, oldest first (startMonth plus monthCount - 1 more)."
+    months: [String!]!
+    "Lowercase ISO currency code, e.g. \"usd\"."
+    currency: String!
+    createdTime: Instant!
+    "The grid's rows: income first, then expenses, by position."
+    lines: [FlowLine!]!
+}
+
+"One row of the grid: the plan, plus live actuals and variance per month."
+type FlowLine {
+    id: Id!
+    position: Int!
+    label: String!
+    section: FlowSection!
+    "The P&L category this row links to on the owner's books; null for a free row."
+    linkedCategory: String
+    "Planned amounts, one per grid month, integer minor units."
+    budgetsMinorUnits: [Int!]!
+    "Live actuals per grid month; null where the month has no actuals (unlinked row, future month, or no connection)."
+    actualsMinorUnits: [Int]!
+    "actual minus budget per grid month; null wherever actuals are null."
+    variancesMinorUnits: [Int]!
+}
+
+"The P&L categories the owner's books serve, for the link dropdown."
+type FlowLinkableCategories {
+    incomeCategories: [String!]!
+    expenseCategories: [String!]!
+}
+
+input FlowCreateTemplateInput {
+    idempotencyKey: String!
+    name: String!
+    "First grid month as YYYY-MM."
+    startMonth: String!
+    "1-24 grid months."
+    monthCount: Int!
+    "Seed one linked row per P&L category with budgets from the latest actual month (requires connected books)."
+    seedFromActuals: Boolean
+}
+
+input FlowRenameTemplateInput {
+    templateId: Id!
+    name: String!
+}
+
+input FlowDeleteTemplateInput {
+    templateId: Id!
+}
+
+input FlowAddLineInput {
+    idempotencyKey: String!
+    templateId: Id!
+    label: String!
+    section: FlowSection!
+    linkedCategory: String
+}
+
+input FlowUpdateLineInput {
+    lineId: Id!
+    label: String
+    "Pass an empty string to clear the link; omit to leave it unchanged."
+    linkedCategory: String
+    "The full row of planned amounts (exactly monthCount entries, integer minor units)."
+    budgetsMinorUnits: [Int!]
+}
+
+input FlowRemoveLineInput {
+    lineId: Id!
+}
+
+input FlowExportTemplateXlsxInput {
+    idempotencyKey: String!
+    templateId: Id!
+}
+
+input FlowImportTemplateXlsxInput {
+    idempotencyKey: String!
+    "A READY xlsx upload whose Budget sheet has the shape the export produces."
+    uploadId: Id!
+    name: String!
+}
+# Personal access tokens (docs/clients.md): long-lived bearer credentials for
+# scripts, CLIs, bots and desktop shells. A request with a token runs as the
+# user who created it, so every access rule applies unchanged. Root fields are
+# declared here (not in the app-owned Schema.gql) so a kernel refresh delivers
+# them.
+
+enum AccessTokenStatus {
+    ACTIVE
+    EXPIRED
+    REVOKED
+}
+
+type AccessToken {
+    id: Id!
+    "What uses the token, as its creator named it."
+    name: String!
+    "The first characters of the secret (`sbat_` and four more), to tell tokens apart."
+    displayPrefix: String!
+    "Mutations are refused when true."
+    readOnly: Boolean!
+    "True only when an operator created it as an operator token."
+    operator: Boolean!
+    status: AccessTokenStatus!
+    createdTime: Instant!
+    expiresTime: Instant!
+    "Updated at most every 15 minutes."
+    lastUsedTime: Instant
+    "The caller's IP address at the last recorded use (updated with lastUsedTime)."
+    lastUsedIp: String
+    "The caller's User-Agent at the last recorded use, at most 256 characters."
+    lastUsedUserAgent: String
+    revokedTime: Instant
+}
+
+type CreatedAccessToken {
+    accessToken: AccessToken!
+    "The secret (`sbat_...`). Shown once: only its hash is stored. Send it as `Authorization: Bearer <secret>`."
+    secret: String!
+}
+
+input CreateAccessTokenInput {
+    "What will use the token (\"nightly export\", \"kiosk in the shop\"); 1 to 80 characters."
+    name: String!
+    "Days until it expires: 1 to 365, default 90."
+    expiresInDays: Int
+    "Refuse every mutation made with the token."
+    readOnly: Boolean
+    "Operators only: the token may use operator-only fields while its creator is an operator."
+    operator: Boolean
+}
+
+input RevokeAccessTokenInput {
+    objectId: Id!
+}
+
+extend type Query {
+    "The caller's own access tokens, newest first."
+    accessTokens: [AccessToken!]!
+}
+
+extend type Mutation {
+    "Creates an access token for the signed-in caller (a session, not another token). The secret is returned once."
+    createAccessToken(input: CreateAccessTokenInput!): CreatedAccessToken!
+    "Revokes one of the caller's own access tokens; requests with it fail from then on."
+    revokeAccessToken(input: RevokeAccessTokenInput!): AccessToken!
+}
+type Account {
+    id: Id!
+    name: String!
+    createdTime: Instant!
+}
+
+# Connection
+type AccountConnection {
+    nodes: [Account]!
+    pageInfo: PageInfo!
+}
+
+input AccountConnectionInput {
+    filters: AccountConnectionFilters
+    connection: ConnectionInput!
+}
+
+input AccountConnectionFilters {
+    name: String
+}
+
+# Create
+input CreateAccountInput {
+    idempotencyKey: String!
+    fields: CreateAccountFields!
+}
+
+input CreateAccountFields {
+    name: String!
+}
+# Accounts as teams (docs/authorization.md, "Shared data: the account is the
+# team"). Everyone in an account shares the rows the app keys by account id.
+# An OWNER invites people by email link; they join as MEMBER, and an OWNER
+# can promote them. Root fields are declared here (not in the app-owned
+# Schema.gql) so a kernel refresh delivers them.
+
+enum AccountRole {
+    OWNER
+    MEMBER
+}
+
+type AccountInvitation {
+    id: Id!
+    email: String!
+    invitedBy: User!
+    createdTime: Instant!
+    expiresTime: Instant!
+}
+
+type AccountInvitationLink {
+    invitation: AccountInvitation!
+    "The link that accepts the invitation. Shown once: only its hash is stored."
+    acceptUrl: String!
+    "False when no email went out (mail not configured, or a test persona): pass the link on yourself."
+    emailSent: Boolean!
+}
+
+"What accepting an invitation would do, for the invited person to read first."
+type AccountInvitationPreview {
+    "The account's name as its owner wrote it (links removed, shortened)."
+    accountName: String!
+    "The inviter's name as they wrote it (links removed, shortened)."
+    invitedByName: String!
+    "The inviter's verified email address."
+    invitedByEmail: String!
+    expiresTime: Instant!
+    "True when the caller is already in that account (accepting changes nothing)."
+    alreadyMember: Boolean!
+}
+
+input InviteToAccountInput {
+    "The person joins as MEMBER; an owner can make them an owner afterwards."
+    email: String!
+}
+
+input AcceptAccountInvitationInput {
+    "The `invitation` parameter of the link."
+    token: String!
+    """
+    Must be true to move out of your current account: what you made there
+    stays behind and you can no longer open it. Not needed when you are
+    already in the inviting account.
+    """
+    leaveCurrentAccount: Boolean
+}
+
+input RevokeAccountInvitationInput {
+    objectId: Id!
+}
+
+input RemoveAccountMemberInput {
+    userId: Id!
+}
+
+input SetAccountMemberRoleInput {
+    userId: Id!
+    role: AccountRole!
+}
+
+input RenameAccountInput {
+    "Plain text: links and web addresses are removed; at most 60 characters."
+    name: String!
+}
+
+extend type Query {
+    "The people in the caller's account, owners first."
+    accountMembers: [User!]!
+    "Pending invitations into the caller's account (owners only)."
+    accountInvitations: [AccountInvitation!]!
+    "Who is inviting the signed-in caller, and into which account. Only the invited address can read it."
+    accountInvitationPreview(token: String!): AccountInvitationPreview!
+}
+
+extend type Mutation {
+    "Invites an email address into the caller's account as MEMBER (owners only) and emails the link. Limited per inviter and per address per day."
+    inviteToAccount(input: InviteToAccountInput!): AccountInvitationLink!
+    "Moves the signed-in caller into the inviting account as MEMBER. Their email must be the invited address."
+    acceptAccountInvitation(input: AcceptAccountInvitationInput!): User!
+    revokeAccountInvitation(input: RevokeAccountInvitationInput!): Boolean!
+    "Removes a person from the caller's account (owners only); they get a fresh account of their own."
+    removeAccountMember(input: RemoveAccountMemberInput!): Boolean!
+    "Makes someone in the caller's account an OWNER or a MEMBER (owners only). An account keeps at least one owner."
+    setAccountMemberRole(input: SetAccountMemberRoleInput!): User!
+    "Renames the caller's account (owners only). The name appears in invitation emails."
+    renameAccount(input: RenameAccountInput!): Account!
+    "The caller leaves their account for a fresh one of their own."
+    leaveAccount: User!
+}
+type User {
+    id: Id!
+    email: String!
+    displayName: String!
+    status: UserStatus!
+    account: Account
+    createdTime: Instant!
+    "The user's avatar upload (storage kernel), or null when none is set."
+    avatarUploadId: Id
+    "True for the app user of a platform test persona (development test sessions)."
+    isTestPersona: Boolean!
+    "The user's role in their account (the team): OWNER manages its people."
+    accountRole: AccountRole!
+}
+
+enum UserStatus {
+    ACTIVE
+    DISABLED
+}
+
+# Connection
+type UserConnection {
+    nodes: [User]!
+    pageInfo: PageInfo!
+}
+
+input UserConnectionInput {
+    filters: UserConnectionFilters
+    connection: ConnectionInput!
+}
+
+input UserConnectionFilters {
+    email: String
+    displayName: String
+    statuses: [UserStatus!]
+    "Test persona users are left out unless true."
+    includeTestPersonas: Boolean
+}
+
+# Create
+input CreateUserInput {
+    idempotencyKey: String!
+    fields: CreateUserFields!
+}
+
+input CreateUserFields {
+    accountId: Id!
+    email: String!
+    displayName: String!
+}
+
+# Update
+input UpdateUserInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateUserFields!
+}
+
+input UpdateUserFields {
+    displayName: String
+    status: UserStatus
+    "A READY PUBLIC upload id from the storage kernel (Settings avatar flow)."
+    avatarUploadId: Id
+}
+
+# Declared here rather than in Schema.gql (an app-owned seam a kernel refresh
+# never delivers), so a project refreshed onto this kernel gets the field.
+extend type Mutation {
+    """
+    Development test sessions only (docs/auth.md, "Test sessions"): deletes the
+    calling test persona's app user and, through the app's persona seed, its
+    data, so its next sign-in starts fresh. Refused for anyone else.
+    """
+    resetTestPersona: Boolean!
+    """
+    Deletes the caller's own account (App Store guideline 5.1.1(v); docs/auth.md,
+    "Deleting an account"): their data (the app's part through
+    AccountDeletionSeed.ts), their user, the account when nobody else is in it,
+    their sign-in on every device, and their Sign in with Apple token at Apple;
+    then emails a confirmation. From a session that signed in within the last
+    10 minutes (FAILED_PRECONDITION otherwise: sign in again); never from an
+    access token. Refused while a subscription is live, and for the last owner
+    of an account other people are in. Safe to call again.
+    """
+    deleteMyAccount(input: DeleteMyAccountInput!): Boolean!
+}
+
+input DeleteMyAccountInput {
+    "Must be true: the client asked the person to confirm."
+    confirm: Boolean!
+}
+# Interpret domain: drop a PDF, get an interpretation — what the document
+# is, a plain-language summary, the key points, and the fields worth
+# extracting. Stateless by design: nothing is persisted; the mutation reads
+# the upload through the storage kernel and returns the reading. Rides the
+# document-intake kernel — real pdfjs text extraction in every mode; the
+# interpretation layer is the model on AI deploys and a deterministic
+# heuristic reading of the extracted text in the sandbox (AI_MODE=local),
+# so any PDF works with zero credentials.
+
+"One-shot reading of an uploaded PDF document."
+type DocumentInterpretation {
+    "What kind of document this is, e.g. \"Commercial invoice\" or \"Résumé\"."
+    documentType: String!
+    "The document's own title, when it states one."
+    title: String
+    "A plain-language summary, a few sentences."
+    summary: String!
+    "The document's most important points, in reading order."
+    keyPoints: [String!]!
+    "Notable fields worth extracting: parties, dates, amounts, references."
+    fields: [InterpretedField!]!
+    pageCount: Int!
+}
+
+"One extracted field: a label and the value the document states."
+type InterpretedField {
+    label: String!
+    value: String!
+}
+
+input InterpretDocumentInput {
+    "A READY application/pdf upload (the dropped document)."
+    uploadId: Id!
+}
+# The jobs kernel's observability surface (see docs/jobs.md). Jobs
+# themselves are config in src/Jobs/JobsRegistry.ts; the API only exposes
+# the run ledger so owners and agents can see what ran, when, and how it
+# went. The jobRuns query is authenticated (never in the public allowlists).
+
+enum JobRunStatus {
+    "A continuable run waiting for its next step (due at scheduledFor)."
+    QUEUED
+    "The run claimed its due time and is executing (or crashed mid-run)."
+    RUNNING
+    "The handler completed."
+    SUCCEEDED
+    "The handler threw; error carries the message."
+    FAILED
+}
+
+"One claimed (job, due time), or one continuable run, from the job_runs ledger."
+type JobRun {
+    id: Id!
+    "The registry name of the job (src/Jobs/JobsRegistry.ts)."
+    jobName: String!
+    "Cron runs: the due time this run claimed (UTC, minute precision). Continuable runs: when the next step is due."
+    scheduledFor: Instant!
+    startedAt: Instant!
+    finishedAt: Instant
+    status: JobRunStatus!
+    "The thrown error's message when status is FAILED."
+    error: String
+    "Continuable runs: the key jobsService.start was given (null for cron runs)."
+    runKey: String
+    "Continuable runs: steps claimed so far (0 for cron runs)."
+    attempt: Int!
+    "Continuable runs while RUNNING: when the step's lease expires and another tick may take over."
+    leaseUntil: Instant
+}
+# Live updates (docs/live.md): pages follow declared topics through the
+# platform's live relay instead of polling. Root fields are declared here (not
+# in the app-owned Schema.gql) so a kernel refresh delivers them.
+
+"A topic a page asks to follow: a key declared in Services/Live/LiveTopics.ts."
+input LiveTopicInput {
+    key: String!
+    "The resource to follow, for memberOnly topics only (for example a project id)."
+    resourceId: String
+}
+
+input LiveTicketInput {
+    "1 to 20 topics; the whole request is refused if any one is."
+    topics: [LiveTopicInput!]!
+}
+
+type LiveTopicGrant {
+    key: String!
+    resourceId: String
+    "The relay's name for the topic; the stream's events carry it as `topic`."
+    topic: String!
+}
+
+type LiveTicket {
+    "The relay stream to open with EventSource (or a native SSE client): the ticket is in it."
+    url: String!
+    "Single use, bound to this page's origin (none for a native app), valid 60 seconds."
+    ticket: String!
+    expiresTime: Instant!
+    topics: [LiveTopicGrant!]!
+}
+
+extend type Mutation {
+    """
+    A single-use ticket to follow live topics, each checked against its declared rule
+    for the caller. Null when live updates are off (the project does not declare
+    LIVE, or the sandbox): poll instead.
+    """
+    liveTicket(input: LiveTicketInput!): LiveTicket
+}
+# Payments kernel: one-off and subscription checkout sessions with a
+# simulated sandbox mode, a purchase ledger, and a subscription state table.
+# One-off checkout operations are public (buyers are anonymous; see
+# publicOperationRootFields in GraphqlServer.ts); everything touching
+# subscriptions is authenticated — recurring billing entitles an account.
+# Domains that sell things (shop for one-off, saas for subscriptions) own
+# their product catalogs and compose these types — see docs/payments.md.
+
+enum CheckoutSessionStatus {
+    PENDING
+    PAID
+}
+
+enum CheckoutProvider {
+    "Sandbox-only simulated checkout (PAYMENTS_MODE=local); no real payment."
+    LOCAL
+    "Stripe hosted Checkout (PAYMENTS_MODE=stripe)."
+    STRIPE
+}
+
+enum CheckoutMode {
+    "A one-off charge (the default; buyers are anonymous)."
+    PAYMENT
+    "Recurring billing; the session belongs to an authenticated user."
+    SUBSCRIPTION
+}
+
+enum SubscriptionInterval {
+    MONTH
+    YEAR
+}
+
+enum SubscriptionStatus {
+    ACTIVE
+    PAST_DUE
+    CANCELED
+}
+
+type CheckoutSession {
+    id: Id!
+    provider: CheckoutProvider!
+    status: CheckoutSessionStatus!
+    mode: CheckoutMode!
+    "Where to send the buyer to pay: the in-app test checkout or Stripe's hosted page."
+    checkoutUrl: String!
+    "Product snapshot taken at checkout time."
+    productKey: String!
+    productName: String!
+    "Total in the currency's minor units."
+    amountTotal: Int!
+    currency: String!
+    "Recurring billing period; null for one-off payments."
+    recurringInterval: SubscriptionInterval
+    "The validated same-origin path the journey returns the buyer to; null when the caller set none."
+    returnPath: String
+    "The product's own confirmation sentence for the success page; null means the neutral default."
+    successMessage: String
+    "True when the product has a session-gated download (see docs/payments.md)."
+    deliveryAvailable: Boolean!
+    createdTime: Instant!
+}
+
+input CompleteTestCheckoutSessionInput {
+    sessionId: Id!
+}
+
+"""
+One user's subscription: written exactly once when its checkout session
+reaches PAID, then moved through ACTIVE / PAST_DUE / CANCELED by Stripe's
+lifecycle events. Never anonymous.
+"""
+type PaymentSubscription {
+    id: Id!
+    status: SubscriptionStatus!
+    provider: CheckoutProvider!
+    "Product snapshot taken at activation time."
+    productKey: String!
+    productName: String!
+    "Per-period total in the currency's minor units."
+    amountTotal: Int!
+    currency: String!
+    recurringInterval: SubscriptionInterval!
+    "End of the current billing period as reported by Stripe; null for LOCAL subscriptions."
+    currentPeriodEnd: Instant
+    createdTime: Instant!
+}
+
+input CreateBillingPortalSessionInput {
+    "The web app's origin (window.location.origin); the portal's return URL is built from it."
+    origin: String!
+}
+
+type BillingPortalSession {
+    "Where to send the user to manage billing: Stripe's Billing Portal, or the in-app test billing page in local mode."
+    url: String!
+}
+
+"One PAID checkout, written exactly once no matter which observer saw payment first."
+type Purchase {
+    id: Id!
+    checkoutSessionId: Id!
+    provider: CheckoutProvider!
+    productKey: String!
+    productName: String!
+    "Total in the currency's minor units."
+    amountTotal: Int!
+    currency: String!
+    "Buyer email from the payment provider when available (receipts are sent here); null for LOCAL test checkouts."
+    buyerEmail: String
+    createdTime: Instant!
+}
+
+# Connection
+type PurchaseConnection {
+    nodes: [Purchase]!
+    pageInfo: PageInfo!
+}
+
+input PurchaseConnectionInput {
+    connection: ConnectionInput!
+}
+# Pitch domain: investor decks whose chart slides read the owner's live
+# accounting connection. Brand and copy are stored; the numbers never are —
+# traction, revenue, margins, and runway come from the live books at read
+# and export time, and the PDF export rides the documents kernel. All
+# operations require an authenticated user; decks are strictly per-user.
+
+"The fixed deck outline; every deck has one slide of each kind."
+enum PitchSlideKind {
+    COVER
+    TRACTION
+    REVENUE
+    MARGINS
+    RUNWAY
+    ASK
+}
+
+"An investor deck: brand plus the slide outline."
+type PitchDeck {
+    id: Id!
+    name: String!
+    companyName: String!
+    tagline: String
+    "The uploaded logo (an uploads row), or null for no logo."
+    logoUploadId: Id
+    "Hex accent color for slide accents, e.g. \"#1f6feb\"."
+    accentColor: String!
+    createdTime: Instant!
+    "The outline in order; excluded slides stay in the list with included: false."
+    slides: [PitchSlide!]!
+}
+
+"One slide: editable copy plus an include toggle (the cover is always included)."
+type PitchSlide {
+    id: Id!
+    kind: PitchSlideKind!
+    position: Int!
+    title: String!
+    body: String!
+    included: Boolean!
+}
+
+"One month of a deck metric, integer minor units."
+type PitchSeriesPoint {
+    "ISO month, YYYY-MM."
+    month: String!
+    minorUnits: Int!
+}
+
+"""
+The live numbers behind the chart slides, computed from the caller's books.
+Served only while the books are connected (the query returns null otherwise).
+"""
+type PitchDeckData {
+    "The connected company the numbers come from."
+    companyName: String!
+    "Lowercase ISO currency code, e.g. \"usd\"."
+    currency: String!
+    "Monthly revenue, trailing thirteen months, oldest first."
+    revenueSeries: [PitchSeriesPoint!]!
+    expenseSeries: [PitchSeriesPoint!]!
+    netIncomeSeries: [PitchSeriesPoint!]!
+    "Month-end cash, trailing thirteen months."
+    cashSeries: [PitchSeriesPoint!]!
+    "Revenue change over the trailing year, whole percent."
+    revenueGrowthPercent: Int!
+    "Latest month's net margin, whole percent."
+    netMarginPercent: Int!
+    "Trailing-three-month average net income; negative means burn."
+    averageNetIncomeMinorUnits: Int!
+    latestCashMinorUnits: Int!
+    "Whole months of runway at the trailing burn; null when cash-flow positive."
+    runwayMonths: Int
+    trailingTwelveMonthRevenueMinorUnits: Int!
+    customerCount: Int!
+    paidInvoiceCount: Int!
+}
+
+input PitchCreateDeckInput {
+    idempotencyKey: String!
+    name: String!
+    companyName: String!
+    tagline: String
+}
+
+input PitchUpdateDeckInput {
+    deckId: Id!
+    name: String
+    companyName: String
+    "Pass an empty string to clear; omit to leave unchanged."
+    tagline: String
+    "A READY image upload to brand the cover; empty string clears; omit to leave unchanged."
+    logoUploadId: String
+    accentColor: String
+}
+
+input PitchDeleteDeckInput {
+    deckId: Id!
+}
+
+input PitchUpdateSlideInput {
+    slideId: Id!
+    title: String
+    body: String
+    included: Boolean
+}
+
+input PitchExportDeckPdfInput {
+    idempotencyKey: String!
+    deckId: Id!
+}
+type Project {
+    id: Id!
+    name: String!
+    description: String
+    status: ProjectStatus!
+    createdBy: User!
+    memberships: [ProjectMembership!]!
+    createdTime: Instant!
+    archivedAt: Instant
+}
+
+enum ProjectStatus {
+    ACTIVE
+    ARCHIVED
+}
+
+type ProjectMembership {
+    id: Id!
+    role: ProjectMembershipRole!
+    user: User!
+    project: Project!
+    createdTime: Instant!
+}
+
+enum ProjectMembershipRole {
+    OWNER
+    EDITOR
+    VIEWER
+}
+
+# Connection
+type ProjectConnection {
+    nodes: [Project]!
+    pageInfo: PageInfo!
+}
+
+input ProjectConnectionInput {
+    filters: ProjectConnectionFilters
+    connection: ConnectionInput!
+}
+
+input ProjectConnectionFilters {
+    name: String
+    statuses: [ProjectStatus!]
+}
+
+# Create
+input CreateProjectInput {
+    idempotencyKey: String!
+    fields: CreateProjectFields!
+}
+
+input CreateProjectFields {
+    name: String!
+    description: String
+}
+
+# Update
+input UpdateProjectInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateProjectFields!
+}
+
+input UpdateProjectFields {
+    name: String
+    description: String
+    doArchive: Boolean
+}
+
+# Membership
+input AddProjectMemberInput {
+    idempotencyKey: String!
+    fields: AddProjectMemberFields!
+}
+
+input AddProjectMemberFields {
+    projectId: Id!
+    userId: Id!
+    role: ProjectMembershipRole!
+}
+
+input UpdateProjectMemberInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateProjectMemberFields!
+}
+
+input UpdateProjectMemberFields {
+    role: ProjectMembershipRole!
+}
+
+input RemoveProjectMemberInput {
+    objectId: Id!
+}
+# The push kernel's device-registration surface (see docs/push.md). Both
+# mutations are authenticated app-user operations (never in the public
+# allowlists): a registration always belongs to an accountable user. Sending
+# never goes through GraphQL — domains call the push service directly.
+
+enum PushDevicePlatform {
+    "A browser, via Web Push (the only channel with a live transport today)."
+    WEB
+    "An iPhone/iPad via APNs. Registration rails exist; the transport is the C1b follow-up."
+    IOS
+    "An Android device via FCM. Registration rails exist; the transport is the C1b follow-up."
+    ANDROID
+}
+
+"One registered push destination (a browser subscription; native devices in C1b)."
+type PushDevice {
+    id: Id!
+    platform: PushDevicePlatform!
+    "The transport identity: the Web Push subscription endpoint (native device tokens in C1b)."
+    endpoint: String!
+    createdTime: Instant!
+    "Bumped every time the endpoint is (re-)registered."
+    rotatedTime: Instant!
+}
+
+"Apple's push gateway an iPhone's device token belongs to."
+enum ApnsEnvironment {
+    "TestFlight and App Store builds (aps-environment production)."
+    PRODUCTION
+    "Development-signed builds run from Xcode (aps-environment development)."
+    SANDBOX
+}
+
+input RegisterPushDeviceInput {
+    platform: PushDevicePlatform!
+    "Unique per browser/device; registration upserts on it."
+    endpoint: String!
+    "The full browser PushSubscription JSON (endpoint + keys.p256dh + keys.auth) for WEB."
+    subscriptionJson: String!
+    """
+    IOS only: which APNs gateway the token is for (the app's aps-environment
+    entitlement). Absent: the backend's APNS_ENVIRONMENT (production).
+    """
+    apnsEnvironment: ApnsEnvironment
+}
+
+input UnregisterPushDeviceInput {
+    endpoint: String!
+}
+# QuickBooks domain: the workspace's QuickBooks company connection plus read
+# access to its accounting data (company snapshot, customers, invoices). All
+# operations require an authenticated caller (the default gate in
+# GraphqlServer.ts — none of these fields are public).
+#
+# In QUICKBOOKS_MODE=local (the sandbox and v1 deploys) the data is the
+# deterministic simulated sample company; customer and invoice ids are
+# QuickBooks-side ids, not database row ids, so they are plain Strings.
+
+type QuickBooksConnection {
+    id: Id!
+    "The QuickBooks company (realm) id this connection is bound to."
+    realmId: String!
+    companyName: String!
+    mode: QuickBooksMode!
+    "Which accounting provider this connection is for."
+    provider: AccountingProvider!
+    connectedTime: Instant!
+}
+
+enum QuickBooksMode {
+    LOCAL
+    INTUIT
+}
+
+"The accounting providers a workspace can connect. Both serve the same simulated dataset in QUICKBOOKS_MODE=local."
+enum AccountingProvider {
+    QUICKBOOKS
+    XERO
+}
+
+type QuickBooksStatus {
+    connected: Boolean!
+    connection: QuickBooksConnection
+    "How new connections connect here: LOCAL (instant, simulated) or INTUIT (the OAuth flow)."
+    mode: QuickBooksMode!
+}
+
+"The Intuit consent-screen hand-off that starts a live (INTUIT-mode) connect."
+type QuickBooksAuthorization {
+    "Send the user's browser here; Intuit redirects back with code, state and realmId."
+    authorizationUrl: String!
+}
+
+input BeginQuickBooksAuthorizationInput {
+    "Where Intuit redirects back after consent (must be registered on the Intuit app)."
+    redirectUri: String!
+}
+
+input CompleteQuickBooksAuthorizationInput {
+    idempotencyKey: String!
+    "The authorization code from Intuit's callback query string."
+    code: String!
+    "The opaque state from Intuit's callback query string."
+    state: String!
+    "The connected company's realm id from Intuit's callback query string."
+    realmId: String!
+    "The exact redirectUri the authorization began with."
+    redirectUri: String!
+}
+
+type QuickBooksCompanySnapshot {
+    companyName: String!
+    "Lowercase ISO currency code, e.g. \"usd\"."
+    currency: String!
+    "Sum of paid invoice totals, in the currency's minor units (cents for USD)."
+    revenueMinorUnits: Int!
+    "Sum of unpaid invoice balances (open + overdue), in minor units."
+    outstandingMinorUnits: Int!
+    "Sum of overdue invoice balances, in minor units."
+    overdueMinorUnits: Int!
+    paidInvoiceCount: Int!
+    openInvoiceCount: Int!
+    overdueInvoiceCount: Int!
+    customerCount: Int!
+}
+
+type QuickBooksCustomer {
+    "QuickBooks-side customer id."
+    id: String!
+    displayName: String!
+    companyName: String
+    email: String!
+    city: String!
+    state: String!
+    "Date the customer was added, as YYYY-MM-DD."
+    customerSince: String!
+    "Sum of this customer's unpaid invoice balances, in minor units."
+    openBalanceMinorUnits: Int!
+}
+
+type QuickBooksInvoice {
+    "QuickBooks-side invoice id."
+    id: String!
+    docNumber: String!
+    customerId: String!
+    customerName: String!
+    status: QuickBooksInvoiceStatus!
+    "Issue date as YYYY-MM-DD."
+    issueDate: String!
+    "Due date as YYYY-MM-DD."
+    dueDate: String!
+    "Invoice total in minor units."
+    totalMinorUnits: Int!
+    "Unpaid remainder in minor units; 0 for paid invoices."
+    balanceMinorUnits: Int!
+}
+
+enum QuickBooksInvoiceStatus {
+    PAID
+    OPEN
+    OVERDUE
+}
+
+input QuickBooksInvoicesInput {
+    filters: QuickBooksInvoicesFilters
+}
+
+input QuickBooksInvoicesFilters {
+    statuses: [QuickBooksInvoiceStatus!]
+}
+
+input ConnectQuickBooksInput {
+    idempotencyKey: String!
+    "Which accounting provider to connect; defaults to QUICKBOOKS."
+    provider: AccountingProvider
+}
+
+"One category line on a financial statement, in the currency's minor units."
+type QuickBooksStatementLine {
+    category: String!
+    minorUnits: Int!
+}
+
+"One calendar month of profit & loss. Thirteen trailing months are served, oldest first."
+type QuickBooksProfitAndLossPeriod {
+    "Calendar month as YYYY-MM."
+    month: String!
+    incomeLines: [QuickBooksStatementLine!]!
+    totalIncomeMinorUnits: Int!
+    expenseLines: [QuickBooksStatementLine!]!
+    totalExpensesMinorUnits: Int!
+    netIncomeMinorUnits: Int!
+}
+
+"Which statements an xlsx export includes."
+enum QuickBooksStatementExportKind {
+    PROFIT_AND_LOSS
+    BALANCE_SHEET
+    ALL
+}
+
+input ExportQuickBooksStatementsXlsxInput {
+    idempotencyKey: String!
+    "Which statements to include; defaults to ALL."
+    statement: QuickBooksStatementExportKind
+}
+
+"One month-end balance sheet. Assets always equal liabilities plus equity."
+type QuickBooksBalanceSheetPeriod {
+    "Calendar month as YYYY-MM (as-of month end)."
+    month: String!
+    assetLines: [QuickBooksStatementLine!]!
+    totalAssetsMinorUnits: Int!
+    liabilityLines: [QuickBooksStatementLine!]!
+    totalLiabilitiesMinorUnits: Int!
+    equityLines: [QuickBooksStatementLine!]!
+    totalEquityMinorUnits: Int!
+}
+# Saas domain: the subscription exemplar composing the payments kernel — the
+# recurring-billing sibling of the Shop domain. The saas pack owns its
+# server-side plan catalog; subscription and checkout session types live in
+# Payments/Payments.gql. Unlike the shop's anonymous checkout, the mutation
+# here is authenticated (NOT in the public allowlist): recurring billing
+# entitles an account. See docs/payments.md.
+
+input CreateSubscriptionCheckoutSessionInput {
+    idempotencyKey: String!
+    fields: CreateSubscriptionCheckoutSessionFields!
+}
+
+input CreateSubscriptionCheckoutSessionFields {
+    "The web app's origin (window.location.origin); success/cancel redirects are built from it."
+    origin: String!
+    "Which catalog plan to subscribe to; omitted means the default plan."
+    productKey: String
+    """
+    Optional same-origin path (e.g. "/orders") the checkout journey hands the
+    buyer back to: after server-verified payment the success page sends them
+    there with ?session=<id>, and the cancelled page links back to it. Must
+    start with a single "/", no scheme, at most 512 characters; anything else
+    is INVALID_ARGUMENT. Omitted keeps the kernel's own pages as the end.
+    """
+    returnPath: String
+}
+type Query {
+    #
+    # Identity
+    #
+
+    currentUser: User!
+
+    accounts(input: AccountConnectionInput!): AccountConnection!
+
+    users(input: UserConnectionInput!): UserConnection!
+    userCreateFormSchema: SchemaForm!
+    userUpdateFormSchema(input: SchemaFormUpdateInput!): SchemaForm!
+
+    #
+    # Project
+    #
+
+    project(id: Id!): Project!
+    projects(input: ProjectConnectionInput!): ProjectConnection!
+    projectCreateFormSchema: SchemaForm!
+    projectUpdateFormSchema(input: SchemaFormUpdateInput!): SchemaForm!
+
+    #
+    # Shop (public: buyers are anonymous)
+    #
+
+    shopProduct: ShopProduct!
+    shopProducts: [ShopProduct!]!
+
+    #
+    # Payments kernel (checkoutSession public; purchases and mySubscription
+    # authenticated — subscriptions are never anonymous)
+    #
+
+    checkoutSession(id: Id!): CheckoutSession!
+    purchases(input: PurchaseConnectionInput!): PurchaseConnection!
+    "The caller's subscription (most recent; optionally scoped to a product), or null."
+    mySubscription(productKey: String): PaymentSubscription
+
+    #
+    # Storage kernel (authenticated: files always have an accountable owner)
+    #
+
+    "The download URL for a READY upload (PUBLIC: stable; PRIVATE: owner-checked, short-lived)."
+    fileUrl(uploadId: Id!): FileUrl!
+
+    #
+    # Jobs kernel (authenticated: run history for owners and agents)
+    #
+
+    "Scheduled-job run history, newest first (optionally one job, capped at 200)."
+    jobRuns(jobName: String, limit: Int): [JobRun!]!
+
+    #
+    # QuickBooks (authenticated: the accounting dashboard and advisor tools)
+    #
+
+    quickBooksStatus: QuickBooksStatus!
+    quickBooksCompanySnapshot: QuickBooksCompanySnapshot!
+    quickBooksCustomers: [QuickBooksCustomer!]!
+    quickBooksInvoices(input: QuickBooksInvoicesInput): [QuickBooksInvoice!]!
+    "Thirteen trailing months of P&L, oldest first."
+    quickBooksProfitAndLoss: [QuickBooksProfitAndLossPeriod!]!
+    "Thirteen trailing month-end balance sheets, oldest first."
+    quickBooksBalanceSheet: [QuickBooksBalanceSheetPeriod!]!
+
+    #
+    # Cfo (authenticated: the fractional-CFO practice portal)
+    #
+
+    "The caller's practice membership, created on first touch (first user = advisor)."
+    cfoMyMembership: CfoMembership!
+    "Every client with the live state of their books (advisor-only)."
+    cfoClients: [CfoClient!]!
+    "One member's books: the advisor may pass any member; a client only themself."
+    cfoClient(clientUserId: Id!): CfoClient!
+    "Every invite, newest first (advisor-only)."
+    cfoInvites: [CfoInvite!]!
+
+    #
+    # Credit (authenticated: the letter-of-credit desk)
+    #
+
+    "The caller's letters of credit, newest first."
+    creditLcs: [CreditLc!]!
+    "One letter of credit with its documents and discrepancy report."
+    creditLc(lcId: Id!): CreditLc!
+
+    #
+    # Flow (authenticated: the budgeting grid)
+    #
+
+    "The caller's budget templates, newest first."
+    flowTemplates: [FlowTemplate!]!
+    "One template with its computed grid (live actuals + variance)."
+    flowTemplate(templateId: Id!): FlowTemplate!
+    "The P&L categories the caller's books serve, for the link dropdown."
+    flowLinkableCategories: FlowLinkableCategories!
+
+    "The caller's own books connection, or null before connecting (per-user surface)."
+    myBooksConnection: QuickBooksConnection
+
+    #
+    # Entry (authenticated: the data-entry workbook — fields are the
+    # user-defined schema, records are the rows; the record form schema is
+    # built from the live field definitions)
+    #
+
+    "The workbook's field definitions, in column order."
+    entryFields: [EntryField!]!
+    entryRecords(input: EntryRecordConnectionInput!): EntryRecordConnection!
+    entryFieldCreateFormSchema: SchemaForm!
+    entryFieldUpdateFormSchema(input: SchemaFormUpdateInput!): SchemaForm!
+    "Built dynamically from the live field definitions — the modal form IS the user's schema."
+    entryRecordCreateFormSchema: SchemaForm!
+    entryRecordUpdateFormSchema(input: SchemaFormUpdateInput!): SchemaForm!
+
+    #
+    # Songs (authenticated: the AI agent pack's living catalog)
+    #
+
+    songs(input: SongConnectionInput!): SongConnection!
+    song(id: Id!): Song!
+    songCreateFormSchema: SchemaForm!
+    songUpdateFormSchema(input: SchemaFormUpdateInput!): SchemaForm!
+
+    #
+    # Drive (authenticated: the Files/Images utility packs' owner-scoped
+    # library over the storage kernel)
+    #
+
+    driveEntries(input: DriveEntryConnectionInput!): DriveEntryConnection!
+    driveEntry(id: Id!): DriveEntry!
+    "The caller's albums, by name."
+    driveAlbums: [DriveAlbum!]!
+    driveAlbum(albumId: Id!): DriveAlbum!
+
+    #
+    # Pitch (authenticated: the investor deck builder)
+    #
+
+    "The caller's decks, newest first."
+    pitchDecks: [PitchDeck!]!
+    "One deck with its slide outline."
+    pitchDeck(deckId: Id!): PitchDeck!
+    "The live numbers behind the chart slides; null before the books are connected."
+    pitchDeckData: PitchDeckData
+}
+
+type Mutation {
+    #
+    # Identity
+    #
+
+    createAccount(input: CreateAccountInput!): Account!
+    createUser(input: CreateUserInput!): User!
+    updateUser(input: UpdateUserInput!): User!
+
+    #
+    # Project
+    #
+
+    createProject(input: CreateProjectInput!): Project!
+    updateProject(input: UpdateProjectInput!): Project!
+    addProjectMember(input: AddProjectMemberInput!): ProjectMembership!
+    updateProjectMember(input: UpdateProjectMemberInput!): ProjectMembership!
+    removeProjectMember(input: RemoveProjectMemberInput!): Boolean!
+
+    #
+    # Shop (public: buyers are anonymous)
+    #
+
+    createCheckoutSession(input: CreateCheckoutSessionInput!): CheckoutSession!
+
+    #
+    # Saas (authenticated: subscription checkout is never anonymous)
+    #
+
+    createSubscriptionCheckoutSession(input: CreateSubscriptionCheckoutSessionInput!): CheckoutSession!
+
+    #
+    # Payments kernel (completeTestCheckoutSession public: the sandbox test
+    # checkout completes here; the subscription mutations are authenticated)
+    #
+
+    completeTestCheckoutSession(input: CompleteTestCheckoutSessionInput!): CheckoutSession!
+    "A Billing Portal URL for the caller's subscription (the in-app test billing page in local mode)."
+    createBillingPortalSession(input: CreateBillingPortalSessionInput!): BillingPortalSession!
+    "Cancels the caller's simulated subscription; refuses when PAYMENTS_MODE=stripe."
+    cancelTestSubscription: PaymentSubscription!
+
+    #
+    # Storage kernel (authenticated)
+    #
+
+    "Mints an upload slot: a PENDING row plus the URL and headers for the byte PUT."
+    createUpload(input: CreateUploadInput!): UploadSlot!
+    "Verifies the bytes arrived and flips the upload to READY (owner-only, idempotent)."
+    finalizeUpload(input: FinalizeUploadInput!): Upload!
+    "Server-side write: files inline bytes under the same allowlist, cap, and record as the browser flow."
+    writeFile(input: WriteFileInput!): Upload!
+    "Deletes the stored object and its row (owner-only)."
+    deleteUpload(input: DeleteUploadInput!): Boolean!
+
+    #
+    # Push kernel (authenticated: a registration always belongs to an app user)
+    #
+
+    "Registers (or rotates) a push destination for the caller, upserting on endpoint."
+    registerPushDevice(input: RegisterPushDeviceInput!): PushDevice!
+    "Removes the caller's registration for the endpoint; true when one was removed."
+    unregisterPushDevice(input: UnregisterPushDeviceInput!): Boolean!
+
+    #
+    # QuickBooks (authenticated)
+    #
+
+    connectQuickBooks(input: ConnectQuickBooksInput!): QuickBooksConnection!
+    disconnectQuickBooks: Boolean!
+    "Starts the INTUIT-mode live connect: returns the Intuit consent URL to send the user to."
+    beginQuickBooksAuthorization(input: BeginQuickBooksAuthorizationInput!): QuickBooksAuthorization!
+    "Finishes the INTUIT-mode live connect from Intuit's callback parameters."
+    completeQuickBooksAuthorization(input: CompleteQuickBooksAuthorizationInput!): QuickBooksConnection!
+    "Renders the company's statements to an xlsx workbook filed PRIVATE for the caller; download via fileUrl."
+    exportQuickBooksStatementsXlsx(input: ExportQuickBooksStatementsXlsxInput!): Upload!
+
+    #
+    # Cfo (authenticated)
+    #
+
+    "Invites an email into the practice as a client and sends the invite email (advisor-only)."
+    cfoInviteClient(input: CfoInviteClientInput!): CfoInvite!
+    "Revokes a pending invite (advisor-only)."
+    cfoRevokeInvite(input: CfoRevokeInviteInput!): CfoInvite!
+    "Connects the caller's own books; each member gets their own connection."
+    cfoConnectMyBooks(input: CfoConnectMyBooksInput!): QuickBooksConnection!
+    "Disconnects the caller's own books. Idempotent."
+    cfoDisconnectMyBooks: Boolean!
+    "Files a member's statements as a PRIVATE xlsx workbook for the caller; download via fileUrl."
+    cfoExportClientStatementsXlsx(input: CfoExportClientStatementsXlsxInput!): Upload!
+
+    #
+    # Credit (authenticated)
+    #
+
+    "Ingests a dropped LC PDF: extracts the MT700-family breakdown and persists it."
+    creditIngestLc(input: CreditIngestLcInput!): CreditLc!
+    "Ingests a supporting document dropped against a letter of credit."
+    creditAttachDocument(input: CreditAttachDocumentInput!): CreditDocument!
+    "Removes one attached document."
+    creditRemoveDocument(input: CreditRemoveDocumentInput!): Boolean!
+    "Deletes a letter of credit and its attached documents."
+    creditDeleteLc(input: CreditDeleteLcInput!): Boolean!
+
+    #
+    # Flow (authenticated)
+    #
+
+    "Creates a budget template; optionally seeds rows from the live books."
+    flowCreateTemplate(input: FlowCreateTemplateInput!): FlowTemplate!
+    flowRenameTemplate(input: FlowRenameTemplateInput!): FlowTemplate!
+    "Deletes a template and its lines."
+    flowDeleteTemplate(input: FlowDeleteTemplateInput!): Boolean!
+    "Appends a row to the grid, budgets all zero."
+    flowAddLine(input: FlowAddLineInput!): FlowLine!
+    "Updates a row's label, link, and/or planned amounts."
+    flowUpdateLine(input: FlowUpdateLineInput!): FlowLine!
+    flowRemoveLine(input: FlowRemoveLineInput!): Boolean!
+    "Renders the template to a PRIVATE xlsx workbook for the caller (Budget sheet + actuals-vs-budget sheet)."
+    flowExportTemplateXlsx(input: FlowExportTemplateXlsxInput!): Upload!
+    "Seeds a new template from a workbook's Budget sheet (the export's shape)."
+    flowImportTemplateXlsx(input: FlowImportTemplateXlsxInput!): FlowTemplate!
+
+    #
+    # QuickBooks per-user surface (authenticated): the caller's own books,
+    # distinct from the workspace-level connectQuickBooks above. Instant in
+    # QUICKBOOKS_MODE=local; each user gets a distinct sample company.
+    #
+
+    connectMyBooks(input: ConnectQuickBooksInput!): QuickBooksConnection!
+    disconnectMyBooks: Boolean!
+
+    #
+    # Entry (authenticated)
+    #
+
+    createEntryField(input: CreateEntryFieldInput!): EntryField!
+    updateEntryField(input: UpdateEntryFieldInput!): EntryField!
+    "Deletes a field definition; existing records keep their cell values."
+    deleteEntryField(input: DeleteEntryFieldInput!): Boolean!
+    createEntryRecord(input: CreateEntryRecordInput!): EntryRecord!
+    updateEntryRecord(input: UpdateEntryRecordInput!): EntryRecord!
+    deleteEntryRecord(input: DeleteEntryRecordInput!): Boolean!
+
+    #
+    # Songs (authenticated: the AI agent pack's living catalog)
+    #
+
+    createSong(input: CreateSongInput!): Song!
+    updateSong(input: UpdateSongInput!): Song!
+    deleteSong(input: DeleteSongInput!): Boolean!
+
+    #
+    # Drive (authenticated: the Files/Images utility packs' owner-scoped
+    # library over the storage kernel)
+    #
+
+    createDriveFolder(input: CreateDriveFolderInput!): DriveEntry!
+    "Binds a finalized upload into the tree as a FILE entry."
+    registerDriveFile(input: RegisterDriveFileInput!): DriveEntry!
+    renameDriveEntry(input: RenameDriveEntryInput!): DriveEntry!
+    "Reparents an entry; null parentId moves it to the library root."
+    moveDriveEntry(input: MoveDriveEntryInput!): DriveEntry!
+    "Moves an entry (folders take their subtree) to the trash."
+    trashDriveEntry(input: TrashDriveEntryInput!): DriveEntry!
+    "Restores from the trash; falls back to the root when the parent is gone."
+    restoreDriveEntry(input: RestoreDriveEntryInput!): DriveEntry!
+    "Permanently deletes the entry (and subtree), objects included."
+    deleteDriveEntry(input: DeleteDriveEntryInput!): Boolean!
+    setDriveEntryStarred(input: SetDriveEntryStarredInput!): DriveEntry!
+    setDriveEntryCaption(input: SetDriveEntryCaptionInput!): DriveEntry!
+    "Swaps a file's media for freshly filed uploads (the photo rotate path)."
+    replaceDriveEntryMedia(input: ReplaceDriveEntryMediaInput!): DriveEntry!
+    "Flips the underlying upload's visibility: the stable /file/<id> share link."
+    shareDriveEntry(input: ShareDriveEntryInput!): DriveEntry!
+    createDriveAlbum(input: CreateDriveAlbumInput!): DriveAlbum!
+    renameDriveAlbum(input: RenameDriveAlbumInput!): DriveAlbum!
+    "Deletes the album and its memberships; entries stay untouched."
+    deleteDriveAlbum(input: DeleteDriveAlbumInput!): Boolean!
+    addDriveAlbumEntry(input: AddDriveAlbumEntryInput!): DriveAlbum!
+    removeDriveAlbumEntry(input: RemoveDriveAlbumEntryInput!): Boolean!
+    "Empties the caller's whole library (the Clear-demo-library action)."
+    clearDriveLibrary: Boolean!
+
+    #
+    # Pitch (authenticated)
+    #
+
+    "Creates a deck with the full outline; slide copy defaults from the live books when connected."
+    pitchCreateDeck(input: PitchCreateDeckInput!): PitchDeck!
+    "Updates a deck's brand fields (name, company, tagline, logo, accent)."
+    pitchUpdateDeck(input: PitchUpdateDeckInput!): PitchDeck!
+    "Deletes a deck and its slides."
+    pitchDeleteDeck(input: PitchDeleteDeckInput!): Boolean!
+    "Updates a slide's copy or include toggle (the cover cannot be excluded)."
+    pitchUpdateSlide(input: PitchUpdateSlideInput!): PitchSlide!
+    "Renders the deck to a PRIVATE PDF for the caller via the documents kernel; download via fileUrl."
+    pitchExportDeckPdf(input: PitchExportDeckPdfInput!): Upload!
+
+    #
+    # Interpret (authenticated: uploads are PRIVATE and owner-checked)
+    #
+
+    "Reads an uploaded PDF and returns its interpretation. Stateless: nothing is persisted."
+    interpretDocument(input: InterpretDocumentInput!): DocumentInterpretation!
+
+    #
+    # Ai (public: the talk surface works without sign-in)
+    #
+
+    createAiVoiceSession: AiVoiceSession!
+}
+# Shop domain: the storefront exemplar composing the payments kernel. The
+# shop owns its server-side product catalog; checkout session types live in
+# Payments/Payments.gql. All fields here are public (see
+# publicOperationRootFields in GraphqlServer.ts) — buyers never sign in.
+
+type ShopProduct {
+    key: String!
+    name: String!
+    tagline: String!
+    "Price in the currency's minor units (cents for USD)."
+    priceMinorUnits: Int!
+    "Lowercase ISO currency code, e.g. \"usd\"."
+    currency: String!
+}
+
+input CreateCheckoutSessionInput {
+    idempotencyKey: String!
+    fields: CreateCheckoutSessionFields!
+}
+
+input CreateCheckoutSessionFields {
+    "The web app's origin (window.location.origin); success/cancel redirects are built from it."
+    origin: String!
+    "Which catalog product to charge for; omitted means the storefront's default product."
+    productKey: String
+    """
+    Optional same-origin path (e.g. "/orders") the checkout journey hands the
+    buyer back to: after server-verified payment the success page sends them
+    there with ?session=<id>, and the cancelled page links back to it. Must
+    start with a single "/", no scheme, at most 512 characters; anything else
+    is INVALID_ARGUMENT. Omitted keeps the kernel's own pages as the end.
+    """
+    returnPath: String
+}
+# Songs domain: a living most-popular-songs catalog the AI agent reads and
+# writes. Rank 1 is the top of the chart.
+
+type Song {
+    id: Id!
+    "1 is the top of the chart."
+    chartRank: Int!
+    title: String!
+    artist: String!
+    year: Int!
+    genre: String!
+    "Lifetime streams in billions, when known."
+    streamsBillions: Float
+    notes: String
+    createdTime: Instant!
+    updatedTime: Instant!
+}
+
+type SongConnection {
+    nodes: [Song]!
+    pageInfo: PageInfo!
+}
+
+input SongConnectionInput {
+    filters: SongConnectionFilters
+    connection: ConnectionInput!
+}
+
+input SongConnectionFilters {
+    "Case-insensitive substring match across title, artist, genre, and notes."
+    search: String
+}
+
+input CreateSongInput {
+    idempotencyKey: String!
+    fields: CreateSongFields!
+}
+
+input CreateSongFields {
+    chartRank: Int!
+    title: String!
+    artist: String!
+    year: Int!
+    genre: String!
+    streamsBillions: Float
+    notes: String
+}
+
+input UpdateSongInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateSongFields!
+}
+
+input UpdateSongFields {
+    chartRank: Int
+    title: String
+    artist: String
+    year: Int
+    genre: String
+    streamsBillions: Float
+    notes: String
+}
+
+input DeleteSongInput {
+    objectId: Id!
+}
+# The storage kernel's API (see docs/storage.md). All four operations are
+# authenticated — files always have an accountable principal behind them.
+# URL shape: signed GCS URLs are absolute; URLs served by the storage
+# function are paths starting with "/" that clients resolve against the
+# storage endpoint derived from the GraphQL URL.
+
+enum UploadVisibility {
+    "Anyone with the file URL can read it (stable /file/<id> serving URL)."
+    PUBLIC
+    "Only the owner can mint a short-lived download URL."
+    PRIVATE
+}
+
+enum UploadStatus {
+    "The slot exists; bytes have not been verified yet."
+    PENDING
+    "Bytes are verified and the file is servable."
+    READY
+}
+
+type Upload {
+    id: Id!
+    contentType: String!
+    "Declared at create time; the actual byte count once READY."
+    sizeBytes: Int!
+    visibility: UploadVisibility!
+    status: UploadStatus!
+    "The download-friendly name the file was filed with, when the caller supplied one."
+    fileName: String
+    createdTime: Instant!
+}
+
+"Everything the client needs to PUT the file bytes."
+type UploadSlot {
+    uploadId: Id!
+    "Absolute signed GCS URL (gcs mode) or a /upload path on the storage function (local mode)."
+    uploadUrl: String!
+    "Headers to send verbatim on the PUT, JSON-encoded ({\"Content-Type\": ...})."
+    headersJson: String!
+    upload: Upload!
+}
+
+input CreateUploadInput {
+    idempotencyKey: String!
+    fields: CreateUploadFields!
+}
+
+"Admission profiles (Services/Storage/StorageConfig.ts): each surface's allowlist and size cap."
+enum UploadProfile {
+    "The original avatar-era rules: a small allowlist at 20MB."
+    DEFAULT
+    "The drive surface (Files/Images packs): broad document and media types at 100MB."
+    DRIVE
+    "Photo, audio and video apps: images, audio and video at 1GiB."
+    MEDIA
+}
+
+input CreateUploadFields {
+    "Must be on the profile's content-type allowlist (Services/Storage/StorageConfig.ts)."
+    contentType: String!
+    "Declared size; validated against the profile's cap, re-checked at finalize."
+    sizeBytes: Int!
+    visibility: UploadVisibility!
+    "The admission profile; DEFAULT when omitted."
+    profile: UploadProfile
+}
+
+input FinalizeUploadInput {
+    uploadId: Id!
+}
+
+input WriteFileInput {
+    idempotencyKey: String!
+    fields: WriteFileFields!
+}
+
+input WriteFileFields {
+    "Must be on the kernel's content-type allowlist (Services/Storage/StorageConfig.ts)."
+    contentType: String!
+    "The file bytes, base64-encoded; decoded size is held to the same cap as a browser upload."
+    bytesBase64: String!
+    visibility: UploadVisibility!
+    "Optional download-friendly name recorded on the upload (e.g. a generated document's)."
+    fileName: String
+}
+
+input DeleteUploadInput {
+    uploadId: Id!
+}
+
+"A resolved download URL. PRIVATE URLs expire; PUBLIC URLs are stable."
+type FileUrl {
+    url: String!
+}
+# Shared cursor-pagination contract. Every list query takes a domain
+# *ConnectionInput wrapping this ConnectionInput plus optional filters,
+# and returns a domain *Connection with nodes + pageInfo.
+
+input ConnectionInput {
+    pagination: PaginationInput!
+    "Empty ([]): newest first (rowCreatedAt desc), then id."
+    sort: [SortOrderInput!]!
+}
+
+type PageInfo {
+    hasPreviousPage: Boolean!
+    hasNextPage: Boolean!
+    startCursor: String
+    endCursor: String
+}
+
+input PaginationInput {
+    first: Int!
+    after: String
+}
+
+input SortOrderInput {
+    fieldName: String!
+    direction: SortDirection!
+}
+
+enum SortDirection {
+    asc
+    desc
+}
+# Backend-driven forms. The backend builds complete form definitions
+# (JSON Schema + UI schema + default data, each JSON-encoded) so clients
+# render entity create/edit forms with zero frontend form code.
+
+type SchemaForm {
+    jsonSchema: String!
+    uiSchema: String!
+    defaultData: String!
+}
+
+input SchemaFormUpdateInput {
+    objectId: Id!
+}
+# Globally unique, prefixed row IDs (for example "user_01H..."). Sent to clients as-is.
+scalar Id
+
+# Represents a point in time, encoded as an RFC 3339 / ISO 8601 UTC string.
+# Format: "2026-04-14T22:58:03.000Z"
+scalar Instant

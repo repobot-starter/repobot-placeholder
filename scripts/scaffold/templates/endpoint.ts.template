@@ -1,0 +1,30 @@
+import express, { type Request, type Response } from "express"
+
+/**
+ * The {{exportName}} HTTP function, declared in src/index.ts (which loads this
+ * module on the function's first request).
+ *
+ * Its URL is <functions base>/{{exportName}}/<route>: `spaceboy push` prints
+ * the base ("Functions: ..."; `endpoints.functionsBaseUrl` under --json).{{siteNote}}
+ *
+ * Public: anyone with the URL can call it. Check the caller yourself before
+ * acting: for the app's signed-in people, read the Bearer token with
+ * principalService.principalFromAuthorizationHeader(request.headers.authorization)
+ * (src/Services/Identity/PrincipalService.ts; undefined when there is none,
+ * throws on a bad one); for a webhook, its signature. Read secrets with
+ * process.env (declare them: `spaceboy add env NAME --secret`).
+ */
+export function {{builder}}(): express.Express {
+    const app = express()
+    const routes = express.Router()
+
+    routes.get("/health", (_request: Request, response: Response) => {
+        response.json({ ok: true })
+    })
+
+    // Parse bodies per route: express.json() for a JSON API, express.raw() for a
+    // signed webhook (its signature covers the raw bytes), for example
+    // routes.post("/github", express.raw({ type: "*/*", limit: "1mb" }), handler).
+{{mount}}
+    return app
+}

@@ -1,0 +1,138 @@
+# The starter phone apps build both ways with their endpoint config present,
+# and launch: a plain local build (`./gradlew assembleDebug`, `xcodebuild
+# -scheme Development`, what AGENTS.md documents) after scripts/app-config.mjs
+# wrote the git-ignored overlay that `spaceboy push` writes, and Spaceboy's
+# pipeline build (stamp-*-config.py into the committed config). A plain build
+# with no config must FAIL with the command to run, never produce an app that
+# crashes at launch (Running Club practice round 3, 18 Dec 2026).
+#
+# Kernel repo only (projects get the same guards through the builds
+# themselves); path-filtered so pull requests that touch no native code or
+# config plumbing cost nothing. The iOS job is macOS (ten times the Linux
+# rate): one full build, the rest are incremental.
+name: Starter app config
+
+on:
+    pull_request:
+        paths:
+            - "android/**"
+            - "ios/**"
+            - "scripts/app-config.mjs"
+            - "scripts/lib/stamp-android-config.py"
+            - "scripts/lib/stamp-ios-config.py"
+            - ".github/workflows/starter-app-config.yml"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: starter-app-config-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    CI_GRAPHQL_URL: https://us-central1-starter-ci.cloudfunctions.net/ci__graphql__request__api
+    CI_WEB_ORIGIN: https://starter-ci.dev-sites.spaceboy.ai
+
+jobs:
+    android:
+        name: Android plain and pipeline builds, emulator launch
+        if: github.repository == 'repobot-starter/repobot-tmp-base'
+        runs-on: ubuntu-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 17
+            - uses: gradle/actions/setup-gradle@v4
+            - name: Plain build without config fails loudly
+              run: |
+                  set +e
+                  (cd android && ./gradlew --no-daemon assembleDebug) > no-config.log 2>&1
+                  status=$?
+                  set -e
+                  tail -20 no-config.log
+                  test "$status" -ne 0 || { echo "assembleDebug succeeded with an empty GRAPHQL_URL"; exit 1; }
+                  grep -q "GRAPHQL_URL is empty.*spaceboy app config" no-config.log
+            - name: Plain build after app-config carries the endpoint
+              run: |
+                  node scripts/app-config.mjs --graphql-url "$CI_GRAPHQL_URL" --web-origin "$CI_WEB_ORIGIN"
+                  cd android && ./gradlew --no-daemon assembleDebug
+                  apk=app/build/outputs/apk/development/debug/app-development-debug.apk
+                  unzip -p "$apk" assets/config.local.properties | grep -Fx "GRAPHQL_URL=$CI_GRAPHQL_URL"
+                  cp "$apk" "$RUNNER_TEMP/plain.apk"
+            - name: Pipeline build (stamped config, no overlay) carries the endpoint
+              env:
+                  APP_NAME: CI
+                  GRAPHQL_URL: ${{ env.CI_GRAPHQL_URL }}
+                  WEB_ORIGIN: ${{ env.CI_WEB_ORIGIN }}
+              run: |
+                  rm android/app/src/developmentDebug/assets/config.local.properties
+                  python3 scripts/lib/stamp-android-config.py android/app/src/development/assets/config.properties
+                  cd android && ./gradlew --no-daemon :app:assembleDevelopmentRelease
+                  unzip -p app/build/outputs/apk/development/release/*.apk assets/config.properties | grep -Fx "GRAPHQL_URL=$CI_GRAPHQL_URL"
+            # The runner image leaves about 6 GB free after the builds; the
+            # emulator's userdata partition wants more (first run: "Not enough
+            # space to create userdata partition"). Drop toolchains this job
+            # never uses and keep the partition small.
+            - name: Free disk space for the emulator
+              run: |
+                  sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost
+                  df -h /
+            - name: Enable KVM
+              run: |
+                  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+                  sudo udevadm control --reload-rules
+                  sudo udevadm trigger --name-match=kvm
+            - name: Plain build launches on an emulator
+              uses: reactivecircus/android-emulator-runner@v2
+              with:
+                  api-level: 34
+                  arch: x86_64
+                  target: google_apis
+                  emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
+                  disable-animations: true
+                  disk-size: 2048M
+                  script: bash scripts/ci/android-launch-smoke.sh "$RUNNER_TEMP/plain.apk"
+
+    ios:
+        name: iOS plain and pipeline builds, simulator launch
+        if: github.repository == 'repobot-starter/repobot-tmp-base'
+        runs-on: macos-15
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+            - name: Select Xcode
+              run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+            - name: Plain build without config fails loudly
+              run: |
+                  set +e
+                  xcodebuild -project ios/App.xcodeproj -scheme Development -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > no-config.log 2>&1
+                  status=$?
+                  set -e
+                  grep "app-config" no-config.log || tail -30 no-config.log
+                  test "$status" -ne 0 || { echo "xcodebuild succeeded with an empty GRAPHQL_URL"; exit 1; }
+                  grep -q "error: \[ios:app-config\] GRAPHQL_URL is empty.*spaceboy app config" no-config.log
+            - name: Plain build after app-config carries the endpoint
+              run: |
+                  node scripts/app-config.mjs --graphql-url "$CI_GRAPHQL_URL" --web-origin "$CI_WEB_ORIGIN"
+                  xcodebuild -project ios/App.xcodeproj -scheme Development -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -5
+                  app="$(ls -d "$RUNNER_TEMP/dd/Build/Products/Development (Debug)-iphonesimulator/"*.app)"
+                  test "$(/usr/libexec/PlistBuddy -c 'Print :GRAPHQL_URL' "$app/Config.local.plist")" = "$CI_GRAPHQL_URL"
+            - name: Plain build launches on a simulator
+              run: bash scripts/ci/ios-launch-smoke.sh "$(ls -d "$RUNNER_TEMP/dd/Build/Products/Development (Debug)-iphonesimulator/"*.app)"
+            # What ios/fastlane/Fastfile's testflight_archive builds: the
+            # Release configuration with FLAVOR=dev, after the stamp.
+            - name: Pipeline build (stamped config, no overlay) carries the endpoint
+              env:
+                  APP_NAME: CI
+                  GRAPHQL_URL: ${{ env.CI_GRAPHQL_URL }}
+                  WEB_ORIGIN: ${{ env.CI_WEB_ORIGIN }}
+              run: |
+                  rm ios/App/Config/Config.local.plist
+                  python3 scripts/lib/stamp-ios-config.py ios/App/Config/Config.dev.plist
+                  xcodebuild -project ios/App.xcodeproj -scheme Development -configuration "Production (Release)" -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO FLAVOR=dev AUTH_URL_SCHEME=baseapp-dev build | tail -5
+                  app="$(ls -d "$RUNNER_TEMP/dd/Build/Products/Production (Release)-iphonesimulator/"*.app)"
+                  test "$(/usr/libexec/PlistBuddy -c 'Print :GRAPHQL_URL' "$app/Config.dev.plist")" = "$CI_GRAPHQL_URL"

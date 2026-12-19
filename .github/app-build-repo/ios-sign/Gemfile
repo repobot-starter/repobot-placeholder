@@ -1,0 +1,5 @@
+# Spaceboy's own fastlane for the sign job's upload step, pinned with
+# checksums in Gemfile.lock. Never the project's Gemfile.
+source "https://rubygems.org"
+
+gem "fastlane", "2.242.0"

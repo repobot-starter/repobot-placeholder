@@ -1,0 +1,226 @@
+# iOS builds for organizations on per-project billing, run in the
+# PLATFORM-OWNED build repository (not in the project's own repository,
+# where GitHub Actions stays off). Copied as-is into that repository's
+# .github/workflows/ (see ../README.md). Dispatched by the Spaceboy
+# platform (IosBuildService) through the GitHub App, never on push.
+#
+# The platform, not the customer, controls everything that sets the cost of
+# a run: two jobs, fixed runners, fixed timeouts (40 + 20 = the 60 minutes
+# a build reserves). The repository itself holds no secrets.
+#
+# Two jobs on two fresh runners, so the project's code never shares a
+# machine with the team's signing key:
+#
+#   archive  The project's code (checkout, codegen, its Fastfile, its
+#            dependencies) builds an UNSIGNED (ad-hoc signed) .xcarchive.
+#            Its environment `build-<build_id>` holds only the read-only
+#            checkout token. No signing identity, no App Store Connect key.
+#   sign     Spaceboy's code only: the scripts in this repository's
+#            ios-sign/ at this workflow's own commit (never the project's
+#            checkout, Gemfile or Fastfile). It treats the archive as
+#            untrusted input (nothing in it is executed; its bundle id and
+#            contents are checked against the build record), imports the
+#            Apple connection's distribution identity into a temporary
+#            keychain, re-signs and exports with the App Store profile the
+#            platform made, deletes the keychain, then uploads with the App
+#            Store Connect key. Its environment `build-<build_id>--sign`
+#            holds the identity and the key.
+#
+# Both environments are created by the platform before dispatch, may be
+# used only from the dispatch branch (a deployment branch policy), and are
+# deleted when the build ends. Inputs are only ever read through env (never
+# spliced into a script), because app_name and the URLs come from the
+# customer. What the archive job builds WILL be signed as the person's
+# team: that is the feature; the checks bound it to this build's bundle id.
+name: iOS Build (platform)
+run-name: "iOS ${{ inputs.kind }} build ${{ inputs.build_id }}"
+
+on:
+    workflow_dispatch:
+        inputs:
+            kind:
+                description: "Build kind"
+                required: true
+                type: choice
+                options: [testflight]
+            build_id:
+                description: "Platform IosBuild id (correlates the run and names the per-build environment)"
+                required: true
+                type: string
+            repository:
+                description: "The project's repository (owner/name) to check out"
+                required: true
+                type: string
+            commit:
+                description: "The exact commit SHA to build"
+                required: true
+                type: string
+            app_name:
+                description: "Display name stamped into the app"
+                required: true
+                type: string
+            graphql_url:
+                description: "GraphQL endpoint of the target environment (empty for client-only apps)"
+                required: false
+                type: string
+                default: ""
+            web_origin:
+                description: "Public origin of the deployed web app (empty disables billing surfaces)"
+                required: false
+                type: string
+                default: ""
+            bundle_id:
+                description: "Bundle identifier (the environment's own, else derived from deploySlug)"
+                required: false
+                type: string
+                default: ""
+            public_testflight:
+                description: "\"true\": add the build to the public-link \"Repobot Testers\" group (Spaceboy-assigned com.spaceboy.* ids, or an own id the environment opted in). Anything else: internal testers only"
+                required: false
+                type: string
+                default: "false"
+
+# One run per build at a time, a second guard behind the platform's
+# one-dispatch claim: a second dispatch of the same build waits for the
+# first instead of running beside it (GitHub keeps at most one pending run
+# per group), and the platform's reconciler cancels it as a stray run.
+concurrency:
+    group: app-build-${{ inputs.build_id }}
+    cancel-in-progress: false
+
+# The run's GITHUB_TOKEN can do nothing by default. Only the sign job (no
+# project code) may read this repository, for its own scripts.
+permissions: {}
+
+jobs:
+    archive:
+        if: inputs.kind == 'testflight'
+        name: Unsigned archive (project code)
+        runs-on: macos-15
+        timeout-minutes: 40
+        environment: build-${{ inputs.build_id }}
+        defaults:
+            run:
+                working-directory: app
+        steps:
+            - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+              with:
+                  repository: ${{ inputs.repository }}
+                  ref: ${{ inputs.commit }}
+                  token: ${{ secrets.CHECKOUT_TOKEN }}
+                  path: app
+                  persist-credentials: false
+            - name: Select Xcode
+              run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+            - name: Regenerate GraphQL types (schema composed from this checkout)
+              run: cd ios && ./prebuild.sh
+            - name: Stamp dev config
+              env:
+                  APP_NAME: ${{ inputs.app_name }}
+                  GRAPHQL_URL: ${{ inputs.graphql_url }}
+                  WEB_ORIGIN: ${{ inputs.web_origin }}
+              run: python3 scripts/lib/stamp-ios-config.py ios/App/Config/Config.dev.plist
+            # Pillow goes into a throwaway virtual environment: the runner images'
+            # system Python is "externally managed" (PEP 668) and refuses a plain
+            # pip install, which failed every iOS build here (2026-12-09).
+            # scripts/app-icon-step.test.mjs runs this exact step on macOS and Linux.
+            - name: Stamp app icon
+              run: |
+                  python3 -m venv "$RUNNER_TEMP/app-icon-venv"
+                  "$RUNNER_TEMP/app-icon-venv/bin/python" -m pip install --quiet --disable-pip-version-check "pillow>=10"
+                  "$RUNNER_TEMP/app-icon-venv/bin/python" scripts/lib/stamp-app-icon.py
+            # The project's own lane: no signing identity and no API key exist
+            # on this runner. A Fastfile from before platform signing has no
+            # testflight_archive lane and is never given the identity.
+            - name: Build unsigned archive via fastlane
+              env:
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APP_DISPLAY_NAME: ${{ inputs.app_name }}
+              run: |
+                  test -n "$APP_BUNDLE_ID" || { echo "bundle_id input is required for testflight builds"; exit 1; }
+                  if ! grep -q "lane :testflight_archive" ios/fastlane/Fastfile; then echo "This project's iOS lanes predate signing by Spaceboy (no testflight_archive lane in ios/fastlane/Fastfile). Refresh the kernel, then build again."; exit 1; fi
+                  export SPACEBOY_ARCHIVE_PATH="$RUNNER_TEMP/App.xcarchive"
+                  cd ios && bundle install --quiet && bundle exec fastlane ios testflight_archive
+                  COPYFILE_DISABLE=1 tar --no-mac-metadata -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/unsigned-archive.tar" App.xcarchive
+            - name: Publish unsigned archive
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: unsigned-archive
+                  path: ${{ runner.temp }}/unsigned-archive.tar
+                  if-no-files-found: error
+                  retention-days: 1
+
+    sign:
+        needs: archive
+        if: inputs.kind == 'testflight'
+        name: Sign and upload (Spaceboy code only)
+        runs-on: macos-15
+        timeout-minutes: 20
+        environment: build-${{ inputs.build_id }}--sign
+        # Only to check out this repository's own signing scripts.
+        permissions:
+            contents: read
+        steps:
+            # This repository at the commit this workflow runs from: the
+            # deployment branch policy on the environment means that is the
+            # dispatch branch. Never the project's checkout.
+            - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+              with:
+                  ref: ${{ github.sha }}
+                  path: platform
+                  sparse-checkout: ios-sign
+                  persist-credentials: false
+            - name: Select Xcode
+              run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)"
+            - name: Download unsigned archive
+              uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+              with:
+                  name: unsigned-archive
+                  path: ${{ runner.temp }}/untrusted
+            # Untrusted input: unpacked by Spaceboy's checker (regular files
+            # and folders only), nothing in it is run, and it must be this
+            # build's app (bundle id, no extensions, known entitlements).
+            - name: Check the archive
+              env:
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+              run: python3 -I platform/ios-sign/check_archive.py "$RUNNER_TEMP/untrusted/unsigned-archive.tar" "$RUNNER_TEMP/archive"
+            - name: Sign and export with the distribution identity
+              env:
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+                  APPLE_DIST_P12_BASE64: ${{ secrets.APPLE_DIST_P12_BASE64 }}
+                  APPLE_DIST_P12_PASSWORD: ${{ secrets.APPLE_DIST_P12_PASSWORD }}
+                  APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+              run: platform/ios-sign/sign-and-export.sh "$RUNNER_TEMP/archive/App.xcarchive" "$RUNNER_TEMP/export"
+            # Spaceboy's own pinned fastlane (ios-sign/Gemfile.lock), for the
+            # upload and the public TestFlight link only; the keychain with
+            # the identity is already deleted.
+            - name: Upload to TestFlight via fastlane
+              working-directory: platform/ios-sign
+              env:
+                  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+                  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+                  ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+                  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+                  APP_BUNDLE_ID: ${{ inputs.bundle_id }}
+                  SPACEBOY_PUBLIC_TESTFLIGHT: ${{ inputs.public_testflight }}
+                  SPACEBOY_IPA_DIR: ${{ runner.temp }}/export
+                  FASTLANE_SKIP_UPDATE_CHECK: "1"
+                  FASTLANE_HIDE_CHANGELOG: "1"
+              run: |
+                  bundle config set --local frozen true
+                  bundle install --quiet
+                  bundle exec fastlane ios upload
+            # For people debugging a run only (the platform reads the link
+            # back through App Store Connect). Named per build, and never
+            # fails the run: the archive job (project code) shares this run's
+            # artifact store and could otherwise pre-create the name to fail
+            # a step the platform would answer for.
+            - name: Publish result artifact
+              continue-on-error: true
+              uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              with:
+                  name: testflight-result-${{ inputs.build_id }}
+                  path: platform/ios-sign/fastlane/testflight-result.json
+                  if-no-files-found: warn

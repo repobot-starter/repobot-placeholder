@@ -1,0 +1,14 @@
+// The one place a project names its iOS app. Rename it in one step (name,
+// bundle id and scheme together): `spaceboy app rename "Run Club"` or
+// `node scripts/rename-app.mjs "Run Club"`; never replace ios/.
+//
+// APP_DISPLAY_NAME is the name shown under the icon (Info.plist
+// CFBundleDisplayName) and the fallback for the sign-in screen heading.
+// APP_BUNDLE_ID is the base bundle id: Development builds add "-dev" and
+// Sandbox builds "-sandbox" (Spaceboy's device builds sign with the
+// environment's own id). APP_SCHEME names the Development scheme's file in
+// App.xcodeproj/xcshareddata/xcschemes; rename-app.mjs keeps the two in step.
+// A build can override the name: xcodebuild ... APP_DISPLAY_NAME="My App"
+APP_DISPLAY_NAME = App
+APP_BUNDLE_ID = base-app
+APP_SCHEME = Development

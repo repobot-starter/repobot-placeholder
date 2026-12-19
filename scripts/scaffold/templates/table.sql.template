@@ -1,0 +1,7 @@
+-- The {{table}} table. Matches {{dataFile}} exactly (CI's drift check).
+-- Never edit this file after it ships: add a new migration instead.
+
+CREATE TABLE {{table}} (
+{{body}}
+);
+{{indexes}}
