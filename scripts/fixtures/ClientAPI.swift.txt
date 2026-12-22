@@ -1,0 +1,68 @@
+// Fixture: a hand-rolled API client (ClientAPIConfig + ClientAPI) that read the web origin and used a 10 s URLSession.
+// The lint must flag this: it is the hand-rolled client that turned a slow first connection into a failed sign-in.
+import Foundation
+
+enum ClientAPIConfig {
+  /// The launch environment's API_BASE_URL, else the app config's WEB_ORIGIN
+  /// (the deployed site, written by `spaceboy app config`), whose /api is the backend.
+  static let baseURL: String = {
+    if let override = ProcessInfo.processInfo.environment["API_BASE_URL"], !override.isEmpty {
+      return trimmed(override)
+    }
+    if
+      let config = try? ConfigLoader.load(flavor: AppFlavor.resolve()),
+      let origin = config.webOrigin?.absoluteString, origin.hasPrefix("http")
+    {
+      return trimmed(origin)
+    }
+    return ""
+  }()
+
+  private static func trimmed(_ value: String) -> String {
+    var v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    while v.hasSuffix("/") { v.removeLast() }
+    return v
+  }
+}
+
+final class ClientAPI {
+  static let shared = ClientAPI()
+  private let session: URLSession
+
+  init() {
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForRequest = 10
+    config.timeoutIntervalForResource = 15
+    session = URLSession(configuration: config)
+  }
+
+  func call<T: Decodable>(_ path: String, method: String = "GET", body: Encodable? = nil, token: String? = nil) async throws -> T {
+    guard let url = URL(string: ClientAPIConfig.baseURL + "/api" + path) else { throw APIError.unreachable }
+    var request = URLRequest(url: url)
+    request.httpMethod = method
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    if let body { request.httpBody = try JSONEncoder().encode(AnyEncodable(body)) }
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch {
+      throw APIError.unreachable
+    }
+    guard let http = response as? HTTPURLResponse else { throw APIError.unreachable }
+    if !(200 ..< 300).contains(http.statusCode) {
+      if http.statusCode >= 500 { throw APIError.unreachable }
+      guard let parsed = try? JSONDecoder().decode(APIErrorBody.self, from: data), let message = parsed.error else {
+        throw APIError.unreachable
+      }
+      throw APIError.server(http.statusCode, message)
+    }
+    do {
+      return try JSONDecoder().decode(T.self, from: data)
+    } catch {
+      throw APIError.unreachable
+    }
+  }
+}
+

@@ -1,0 +1,91 @@
+import { liveRoom } from "../Live/LiveRoom.js"
+import { field } from "../Live/LiveRoomFrame.js"
+
+/**
+ * The {{name}} room (`spaceboy api live-game`): a
+ * real-time match the kit runs. You write the hooks below; the kit ticks
+ * {{hz}} times a second on one instance, takes each player's latest input,
+ * sends ONE packed snapshot a tick to everyone following the match, and
+ * calls onEnd once. Never poll, and never keep match state anywhere else.
+ *
+ * The match id is your own (a row id). Clients:
+ *     web:     live.room<{{Pascal}}Player>("{{name}}", matchId).subscribe(render); .send({ dx, dz, shoot })
+ *     iPhone:  for try await snapshot in live.room("{{name}}", matchId).snapshots() { ... }
+ *     Android: live.room("{{name}}", matchId).snapshots.collect { ... }
+ *{{pathNote}}
+ * Free development runs {{rooms}} rooms of {{players}} at {{hz}} Hz at once (the relay's
+ * budgets; a fifth gets 429 room_full). Every field you add makes each frame
+ * larger: test/Rooms/{{Pascal}}RoomTest.ts fails in CI when a frame can pass
+ * snapshotBytes.
+ */
+
+/** The match's own state: never sent to clients (room.get returns it). */
+export interface {{Pascal}}State {
+    shots: number
+}
+
+/** What a client sends (validated by `input`). */
+export interface {{Pascal}}Input {
+    dx: number
+    dz: number
+    shoot: boolean
+}
+
+/** Each player's declared fields: positions every tick, name and score round-robin. */
+export interface {{Pascal}}Player {
+    x: number
+    z: number
+    yaw: number
+    flags: number
+    name: string
+    score: number
+}
+
+/** Metres a second. */
+const SPEED = 4
+
+export const {{camel}}Room = liveRoom<{{Pascal}}State, {{Pascal}}Input, {{Pascal}}Player>("{{name}}", {
+    hz: {{hz}},
+    maxPlayers: {{players}},
+    seconds: {{seconds}},{{pathLine}}
+    snapshotBytes: {{snapshotBytes}},
+    fields: {
+        player: { x: field.cm(), z: field.cm(), yaw: field.angle(), flags: field.u8() },
+        meta: { name: field.text(12), score: field.u16() },
+        event: { kind: field.u8(), from: field.u8(), x: field.cm(), z: field.cm() },
+    },
+    // Who may follow and play match `id`: re-run on every ticket and on a
+    // player's first input. Check your own match rows here.
+    admit: ({ user }) => !user.isGuest,
+    init: () => ({ shots: 0 }),
+    join: (_state, player) => {
+        player.x = player.slot * 2
+        player.name = player.bot ? "bot" : `player ${player.slot + 1}`
+    },
+    input: (raw) => {
+        const input = raw as Partial<{{Pascal}}Input> | null
+        if (typeof input?.dx !== "number" || typeof input?.dz !== "number") return undefined
+        return {
+            dx: Math.max(-1, Math.min(1, input.dx)),
+            dz: Math.max(-1, Math.min(1, input.dz)),
+            shoot: input.shoot === true,
+        }
+    },
+    // One tick: pure (no awaits, no I/O). Move, decide hits, emit events.
+    step: (state, tick) => {
+        for (const player of tick.players) {
+            const input = player.input
+            if (input === undefined) continue
+            player.x += input.dx * SPEED * tick.dt
+            player.z += input.dz * SPEED * tick.dt
+            if (input.dx !== 0 || input.dz !== 0) player.yaw = Math.atan2(input.dx, input.dz)
+            if (input.shoot && player.inputFresh) {
+                state.shots += 1
+                player.score += 1
+                tick.emit({ kind: 1, from: player.slot, x: player.x, z: player.z })
+            }
+        }
+    },
+    // Once per match: save the result. `state` is null when the room was lost with its server.
+    onEnd: async (_state, _reason) => {},
+})

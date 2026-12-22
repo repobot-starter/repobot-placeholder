@@ -1,0 +1,11 @@
+# Tests whose writes must COMMIT (no pg-transactional-tests, no MochaHooks):
+# live table signals are delivered by Postgres only at commit, so a
+# rolled-back test transaction never sees one. test/Committed/*Spec.ts.
+# Run: DATABASE_URL=<test db> npm run test:committed
+exit: true
+reporter: "spec"
+timeout: 20000
+node-option:
+    - "import=tsx/esm"
+spec:
+    - "test/Committed/*Spec.ts"

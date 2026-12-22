@@ -1,0 +1,17 @@
+import { liveRoom } from "../Live/LiveRoom.js"
+
+/**
+ * The {{name}} channel (`spaceboy api live-game`, channels): untimed pushes for
+ * cursors or presence, with the same admission as a room. Publish on change,
+ * never per frame, from any endpoint:
+ *
+ *     await room.publish({{camel}}Room, boardId, { cursors })   // import { room } from "../Live/LiveRoomRoutes.js"
+ *
+ * Clients follow it with live.room("{{name}}", boardId) like a room; each
+ * message arrives as it was published.
+ */
+export const {{camel}}Room = liveRoom("{{name}}", {
+    maxPlayers: {{players}},
+    // Who may follow `id`: check your own rows here.
+    admit: ({ user }) => !user.isGuest,
+})

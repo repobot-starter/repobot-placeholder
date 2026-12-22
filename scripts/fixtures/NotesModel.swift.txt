@@ -1,0 +1,147 @@
+// Fixture: a SwiftUI model whose catch-alls show a cancelled call as an error.
+// Its catch-alls turned a SwiftUI .task cancellation into "Can't reach NotesApp right now".
+import Photos
+import SwiftUI
+import UIKit
+
+private let pdAccent = Color(red: 1.0, green: 0.35, blue: 0.21)
+
+@MainActor
+final class NotesModel: ObservableObject {
+  @Published var signedIn = PDClient.shared.isSignedIn
+  @Published var loaded = false
+  @Published var me: PDMe?
+  @Published var group: PDGroup?
+  @Published var drop: PDDrop?
+  @Published var error: String?
+  @Published var notice: String?
+  @Published var busy = false
+  @Published var live = false
+
+  private let client = PDClient.shared
+  private var loading = false
+
+  func handle(_ error: Error) {
+    if let pd = error as? PDError, pd.status == 401 {
+      client.signOut()
+      signedIn = false
+      return
+    }
+    self.error = error.localizedDescription
+  }
+
+  func signIn(email: String, password: String, create: Bool) async {
+    busy = true
+    error = nil
+    defer { busy = false }
+    do {
+      try await client.signIn(email: email, password: password, create: create)
+      signedIn = true
+      await loadMe()
+    } catch {
+      self.error = error.localizedDescription
+    }
+  }
+
+  func loadMe() async {
+    do {
+      let next = try await client.me()
+      me = next
+      group = next.group
+      drop = next.drop
+      error = nil
+    } catch {
+      handle(error)
+    }
+    loaded = true
+  }
+
+  func refreshGroup() async {
+    guard let id = group?.id, !loading else { return }
+    loading = true
+    defer { loading = false }
+    do {
+      let next = try await client.group(id)
+      if group?.id == next.id {
+        group = PDGroup(id: next.id, name: next.name, inviteCode: next.inviteCode, memberIds: next.memberIds)
+        drop = next.drop
+      }
+      error = nil
+    } catch {
+      handle(error)
+    }
+  }
+
+  func join(code: String) async -> Bool {
+    busy = true
+    defer { busy = false }
+    do {
+      _ = try await client.join(code: code.trimmingCharacters(in: .whitespaces).uppercased())
+      notice = nil
+      await loadMe()
+      return true
+    } catch let pd as PDError where pd.status == 404 {
+      notice = "That invite code doesn't match any group."
+    } catch {
+      handle(error)
+    }
+    return false
+  }
+
+  func createGroup(name: String) async {
+    busy = true
+    defer { busy = false }
+    do {
+      _ = try await client.createGroup(name: name.isEmpty ? "My friends" : name)
+      await loadMe()
+    } catch {
+      handle(error)
+    }
+  }
+
+  func openDrop(prompt: String) async {
+    guard let id = group?.id else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      try await client.openDrop(groupId: id, prompt: prompt)
+      await refreshGroup()
+    } catch {
+      handle(error)
+    }
+  }
+
+  func postNewestPhoto() async {
+    guard let drop else { return }
+    busy = true
+    notice = nil
+    defer { busy = false }
+    let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    guard status == .authorized || status == .limited else {
+      notice = "Allow photo access in Settings to post your newest photo."
+      return
+    }
+    guard let jpeg = await PDPhotos.newestJPEG() else {
+      notice = "No photo found in your library."
+      return
+    }
+    do {
+      try await client.postPhoto(dropId: drop.id, jpeg: jpeg)
+      await refreshGroup()
+    } catch let pd as PDError where pd.status == 409 || pd.status == 400 {
+      notice = pd.localizedDescription
+      await refreshGroup()
+    } catch {
+      handle(error)
+    }
+  }
+
+  func signOut() {
+    client.signOut()
+    signedIn = false
+    me = nil
+    group = nil
+    drop = nil
+    loaded = false
+  }
+}

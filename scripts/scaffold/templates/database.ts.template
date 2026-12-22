@@ -1,0 +1,11 @@
+import { createDomainDatabase } from "./BaseDatabase.js"
+import { {{tableVar}} } from "{{tableImport}}"
+
+// The {{domain}} domain's database handle: every table of the domain, on the
+// common pool. Queries for the domain live in its service
+// (src/Services/{{domain}}/), never in resolvers or HTTP handlers.
+export const {{dbVar}} = createDomainDatabase({
+    {{tableVar}},
+})
+
+export type {{domain}}Database = typeof {{dbVar}}

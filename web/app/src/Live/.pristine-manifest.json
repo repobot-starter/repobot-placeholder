@@ -1,0 +1,20 @@
+{
+    "live.ts": "1ce4ba71687f12941ffc5faed45302e64248d3a068c2a4ad4d62a87fb079ed63",
+    "LiveMap.styles.css.ts": {
+        "sha256": "f1bf8454af518e8240052aecbb80a0b6d49ddb8f5a7187f6a661460b559340f9",
+        "upgradeOnly": true
+    },
+    "LiveMap.tsx": {
+        "sha256": "b2277878c467631c478c1822a8f8c0b788563ececafe7b89d25e3a847a2dfbfa",
+        "upgradeOnly": true
+    },
+    "LiveMapLeaflet.tsx": {
+        "sha256": "54c8bb3abda13ad68a681c3539676b3c1006c2e6ece671109710e87134312e22",
+        "upgradeOnly": true
+    },
+    "liveMapRule.ts": {
+        "sha256": "324d9c81972f97139e50e27696ede6d44cfc1f6e9eabd15cb9b09aad2dde13dc",
+        "upgradeOnly": true
+    },
+    "useLive.ts": "2f6fbb08ff30d10fd5798427de3f246544e4b4d7941d43913a79f039a6c04b49"
+}

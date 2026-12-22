@@ -1,0 +1,63 @@
+import express, { type NextFunction, type Request, type Response } from "express"
+import { auth } from "../Services/Identity/Auth.js"
+import { liveQueryRoutes } from "../Services/Live/LiveQueryTicket.js"
+import { httpStatusFromRpcStatus, RpcError } from "../Utils/RpcError.js"
+
+/**
+ * The {{exportName}} HTTP function, declared in src/index.ts (which loads this
+ * module on the function's first request).
+ *
+ * Its URL is <functions base>/{{exportName}}/<route>: `spaceboy push` prints
+ * the base ("Functions: ..."; `endpoints.functionsBaseUrl` under --json).{{siteNote}}
+ *
+ * Public: anyone with the URL can call it. Check the caller before acting:
+ * `const me = await auth.requireUser(request)` gives { userId, email,
+ * accountId, isGuest, authSubject } and throws 401 without a session
+ * (`{ guests: false }`: 403 for guests); a webhook checks its signature.
+ * Read secrets with process.env (`spaceboy add env NAME --secret`).
+ */
+export function {{builder}}(): express.Express {
+    const app = express()
+    const routes = express.Router()
+
+    routes.get("/health", (_request: Request, response: Response) => {
+        response.json({ ok: true })
+    })
+
+    // Who is calling. Express 4: an async handler ends with .catch(next).
+    routes.get("/me", (request: Request, response: Response, next: NextFunction) => {
+        void (async () => {
+            response.json(await auth.requireUser(request))
+        })().catch(next)
+    })
+
+    // live.query's ticket, POST /_live/ticket (`spaceboy api live tables`): pages
+    // follow these GET routes and refetch them when a live table changes.
+    routes.use(liveQueryRoutes(app))
+
+    // Parse bodies per route: express.json() for a JSON API, express.raw() for a
+    // signed webhook (its signature covers the raw bytes), for example
+    // routes.post("/github", express.raw({ type: "*/*", limit: "1mb" }), handler).
+    //
+    // A POST that must not run twice (a booking, a payment) reads the caller's
+    // Idempotency-Key with idempotencyKeyOf and inserts through
+    // idempotentInsertAndGet, so a resend returns the first row (import them when
+    // you write that route; an unused import fails the type check):
+    //     import { idempotencyKeyOf, idempotentInsertAndGet } from "../Data/Utils/RowOperations.js"
+    //     const key = idempotencyKeyOf(request, me.userId)
+    //     const row = key === undefined
+    //         ? await insertRide(values)
+    //         : await idempotentInsertAndGet(ridesDb, ridesTable, values, key)
+{{mount}}
+    // Errors last: an RpcError answers its HTTP status (requireUser's 401 and
+    // 403 too) with { error, code }; anything else is a logged 500.
+    app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+        if (error instanceof RpcError) {
+            response.status(httpStatusFromRpcStatus(error.status)).json({ error: error.message, code: error.status })
+            return
+        }
+        console.error(error)
+        response.status(500).json({ error: "Something went wrong." })
+    })
+    return app
+}

@@ -1,0 +1,90 @@
+type User {
+    id: Id!
+    email: String!
+    displayName: String!
+    status: UserStatus!
+    account: Account
+    createdTime: Instant!
+    "The user's avatar upload (storage kernel), or null when none is set."
+    avatarUploadId: Id
+    "True for the app user of a platform test persona (development test sessions)."
+    isTestPersona: Boolean!
+    "The user's role in their account (the team): OWNER manages its people."
+    accountRole: AccountRole!
+}
+
+enum UserStatus {
+    ACTIVE
+    DISABLED
+}
+
+# Connection
+type UserConnection {
+    nodes: [User]!
+    pageInfo: PageInfo!
+}
+
+input UserConnectionInput {
+    filters: UserConnectionFilters
+    connection: ConnectionInput!
+}
+
+input UserConnectionFilters {
+    email: String
+    displayName: String
+    statuses: [UserStatus!]
+    "Test persona users are left out unless true."
+    includeTestPersonas: Boolean
+}
+
+# Create
+input CreateUserInput {
+    idempotencyKey: String!
+    fields: CreateUserFields!
+}
+
+input CreateUserFields {
+    accountId: Id!
+    email: String!
+    displayName: String!
+}
+
+# Update
+input UpdateUserInput {
+    objectId: Id!
+    idempotencyKey: String!
+    fields: UpdateUserFields!
+}
+
+input UpdateUserFields {
+    displayName: String
+    status: UserStatus
+    "A READY PUBLIC upload id from the storage kernel (Settings avatar flow)."
+    avatarUploadId: Id
+}
+
+# Declared here rather than in Schema.gql (an app-owned seam a kernel refresh
+# never delivers), so a project refreshed onto this kernel gets the field.
+extend type Mutation {
+    """
+    Development test sessions only: deletes the
+    calling test persona's app user and, through the app's persona seed, its
+    data, so its next sign-in starts fresh. Refused for anyone else.
+    """
+    resetTestPersona: Boolean!
+    """
+    Deletes the caller's own account (App Store guideline 5.1.1(v)): their data (the app's part through
+    AccountDeletionSeed.ts), their user, the account when nobody else is in it,
+    their sign-in on every device, and their Sign in with Apple token at Apple;
+    then emails a confirmation. From a session that signed in within the last
+    10 minutes (FAILED_PRECONDITION otherwise: sign in again); never from an
+    access token. Refused while a subscription is live, and for the last owner
+    of an account other people are in. Safe to call again.
+    """
+    deleteMyAccount(input: DeleteMyAccountInput!): Boolean!
+}
+
+input DeleteMyAccountInput {
+    "Must be true: the client asked the person to confirm."
+    confirm: Boolean!
+}

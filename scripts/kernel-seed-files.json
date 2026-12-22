@@ -1,0 +1,17 @@
+{
+    "$comment": "Seed files: app-owned starter files the kernel imports. Each is listed in its surface's .pristine-manifest.json with these frozen bytes, so a kernel refresh ADDS it to a project that lacks it and, because its hash never changes between kernel versions, never replaces or conflicts on it afterwards: the app owns it from then on. Never change a seed file's bytes (verify-ds-pristine.mjs fails in the kernel when they drift from this hash); ship new behaviour in kernel files instead.",
+    "files": {
+        "firebase/functions/src/Services/Mail/AppMailTemplates.ts": "5ea763307700ecd956fae57f25e1bc97c9f7ef61404f98a6fcd81b8777cbd78f",
+        "firebase/functions/src/Services/Mail/EmailBrand.generated.ts": "acf4433b39ce787e20c3603b57ee27d9b0fa42b40448ea43101d05f20beaa1bc",
+        "firebase/functions/src/Services/Identity/TestPersonaSeed.ts": "cb62de4ca184f0dd61b3439347153a89e591ac5760df9bb9c2ffc5b40ef8af11",
+        "firebase/functions/src/Services/Live/LiveTopics.ts": "c1d0a8763f7d5fce34c884f52a792b627e273aded0134f19e269c1cbd865ef8a",
+        "firebase/functions/src/Services/Worker/WorkerTasks.ts": "24dd937c917d34b5b3758dcaf212dbdc03a54c112c4c316522dae19e2dfe1705",
+        "firebase/functions/src/Services/Identity/AccountDeletionSeed.ts": "0bb727367b0a3b820fee4f9554f734cf1311b3d3c8f5bf09083208435a23e2a8",
+        "firebase/functions/src/Services/Jobs/ContinuableJobs.ts": "9d422b42c1e5016094d32c04148615c712cedb7cf550c56e29254f19e7f7e4c2",
+        "firebase/functions/src/Services/Mail/AppMailDeliveryHandlers.ts": "f10bc33fe4b0cdf6433467b9c678f19ac0c4ae40528ef21893620f04f5b22c6e",
+        "firebase/functions/src/Services/Live/LiveRooms.ts": "ab4e96558e9ffc3de9a2df6733b364d43fba0157277355072416b681163d9e4d",
+        "web/app/src/Config/Router.ts": "0aa7907ecfb03a7acc568362340ae6725afd28b2634a2f5697653f8599b1df1f",
+        "ios/App/AppNav.swift": "107d8802947b830c5553e589060da868fe32a4c00f3a4558aa7dde2db6b755ce",
+        "android/app/src/main/kotlin/com/baseapp/android/AppNav.kt": "c3f9a2ad2bfa6a0ffcdc16f6e6e37b1a88413968e241a5203d51d8403ae7b8f9"
+    }
+}

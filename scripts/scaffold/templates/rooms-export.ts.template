@@ -1,0 +1,19 @@
+import express from "express"
+import { liveRoomRoutes } from "../Services/Live/LiveRoomRoutes.js"{{apiImport}}
+
+/**
+ * The rooms__request__api function (`spaceboy api live-game`): where every live
+ * room runs. src/index.ts declares it with maxInstances 1 on every tier
+ * (the matches live in this instance's memory, kept there by a lease) and a
+ * timeout of the longest room plus 60 s.
+ *
+ * It serves the kit's routes (/api/_rooms/...: hello, input, the CPU hold)
+ * and your /api app, so your match routes under each room's `path` run
+ * here, where room.get and room.send work. repobot.deploy.json routes
+ * /api/_rooms/** and each room path to it, ahead of /api/**.
+ */
+export function buildRoomsExpressApp(): express.Express {
+    const app = express()
+    app.use(liveRoomRoutes()){{apiMount}}
+    return app
+}

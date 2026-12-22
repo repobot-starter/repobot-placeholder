@@ -1,0 +1,68 @@
+package com.baseapp.android.graphql
+
+import com.baseapp.android.live.LiveTicketGrant
+import com.baseapp.android.live.LiveTopic
+
+sealed class GraphQLClientException(override val message: String) : Exception(message) {
+    object Unauthenticated : GraphQLClientException("You must be signed in.") {
+        private fun readResolve(): Any = Unauthenticated
+    }
+
+    object InvalidResponse : GraphQLClientException("Invalid response from GraphQL API.") {
+        private fun readResolve(): Any = InvalidResponse
+    }
+
+    class HttpFailure(val statusCode: Int, details: String?) : GraphQLClientException(
+        if (details.isNullOrEmpty()) {
+            "GraphQL request failed ($statusCode)."
+        } else {
+            "GraphQL request failed ($statusCode): $details"
+        }
+    )
+
+    class NetworkFailure(message: String) : GraphQLClientException(message)
+
+    class Upstream(message: String) : GraphQLClientException(message)
+}
+
+/**
+ * One method per operation, mirroring the exemplar Identity and Project
+ * domains (and the iOS GraphQLClientProtocol). When you add a domain, extend
+ * this interface with its document in GraphQLOperations.kt.
+ */
+interface GraphQLApi {
+    // Identity
+    suspend fun fetchCurrentUser(): CurrentUserData
+    suspend fun fetchUsers(input: UserConnectionInput): UsersConnectionData
+    suspend fun updateUser(input: UpdateUserInput): UpdatedUserData
+
+    // Project
+    suspend fun fetchProjects(input: ProjectConnectionInput): ProjectsConnectionData
+    suspend fun createProject(input: CreateProjectInput): CreatedProjectData
+    suspend fun updateProject(input: UpdateProjectInput): UpdatedProjectData
+
+    // Payments kernel (Settings Billing card + subscribe flow twins)
+    suspend fun fetchMySubscription(productKey: String?): PaymentSubscriptionData?
+    /** Returns the Billing Portal URL (Stripe's portal, or the in-app test billing page in local mode). */
+    suspend fun createBillingPortalSession(input: CreateBillingPortalSessionInput): String
+    suspend fun createSubscriptionCheckoutSession(
+        input: CreateSubscriptionCheckoutSessionInput,
+    ): CheckoutSessionData
+
+    // Storage kernel (avatar upload twin)
+    suspend fun createUpload(input: CreateUploadInput): UploadSlotData
+    suspend fun finalizeUpload(input: FinalizeUploadInput)
+    suspend fun deleteUpload(input: DeleteUploadInput)
+
+    // Push kernel (authenticated: a registration always belongs to an app user)
+    suspend fun registerPushDevice(input: RegisterPushDeviceInput): PushDeviceData
+    suspend fun unregisterPushDevice(input: UnregisterPushDeviceInput): Boolean
+
+    // Account deletion (App Store guideline 5.1.1(v)); needs a sign-in in the last 10 minutes.
+    suspend fun deleteMyAccount(): Boolean
+
+    // Live updates (docs/live.md): a single-use ticket for the relay stream;
+    // null when live updates are off. Used by LiveClient (live/). Test doubles
+    // and clients without live updates stay inert.
+    suspend fun liveTicket(topics: List<LiveTopic>): LiveTicketGrant? = null
+}

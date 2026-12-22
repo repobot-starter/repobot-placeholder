@@ -1,0 +1,196 @@
+{
+  "schema": {
+    "player": [
+      {
+        "name": "x",
+        "type": "i16",
+        "scale": 100
+      },
+      {
+        "name": "z",
+        "type": "i16",
+        "scale": 100
+      },
+      {
+        "name": "yaw",
+        "type": "i16",
+        "scale": 10430.060040584269
+      },
+      {
+        "name": "pitch",
+        "type": "i8",
+        "scale": 40.42535554534142
+      },
+      {
+        "name": "flags",
+        "type": "u8"
+      }
+    ],
+    "meta": [
+      {
+        "name": "name",
+        "type": "text",
+        "max": 8
+      },
+      {
+        "name": "color",
+        "type": "u8"
+      },
+      {
+        "name": "score",
+        "type": "u16"
+      }
+    ],
+    "event": [
+      {
+        "name": "kind",
+        "type": "u8"
+      },
+      {
+        "name": "from",
+        "type": "u8"
+      },
+      {
+        "name": "to",
+        "type": "u8"
+      },
+      {
+        "name": "x",
+        "type": "i16",
+        "scale": 100
+      },
+      {
+        "name": "z",
+        "type": "i16",
+        "scale": 100
+      }
+    ]
+  },
+  "frames": [
+    {
+      "base64": "AAERcQTSyAIAAAcAff6iPR32AwP//4AAf/+AARQAAQMIWm/DqyB0aGUJBLABAQADAH3+og==",
+      "decoded": {
+        "flags": 0,
+        "tick": 70001,
+        "secondsLeft": 123.4,
+        "generation": 200,
+        "players": [
+          {
+            "slot": 0,
+            "ackSeq": 7,
+            "x": 1.25,
+            "z": -3.5,
+            "yaw": 1.4999913652581047,
+            "pitch": -0.24736950028266086,
+            "flags": 3
+          },
+          {
+            "slot": 3,
+            "ackSeq": 65535,
+            "x": -327.68,
+            "z": 327.67,
+            "yaw": -3.141592653589793,
+            "pitch": 0.4947390005653217,
+            "flags": 0
+          }
+        ],
+        "meta": [
+          {
+            "slot": 3,
+            "name": "Zoë the",
+            "color": 9,
+            "score": 1200
+          }
+        ],
+        "events": [
+          {
+            "kind": 1,
+            "from": 0,
+            "to": 3,
+            "x": 1.25,
+            "z": -3.5
+          }
+        ]
+      }
+    },
+    {
+      "base64": "AQAAAgAAAQYAAAAAAAAAAAAAAAEAAQBk/5wAAAABAgACAMj/OAAAAAIDAAMBLP7UAAAAAwQABAGQ/nAAAAAEBQAFAfT+DAAAAAUAAA==",
+      "decoded": {
+        "flags": 1,
+        "tick": 2,
+        "secondsLeft": 0,
+        "generation": 1,
+        "players": [
+          {
+            "slot": 0,
+            "ackSeq": 0,
+            "x": 0,
+            "z": 0,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 0
+          },
+          {
+            "slot": 1,
+            "ackSeq": 1,
+            "x": 1,
+            "z": -1,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 1
+          },
+          {
+            "slot": 2,
+            "ackSeq": 2,
+            "x": 2,
+            "z": -2,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 2
+          },
+          {
+            "slot": 3,
+            "ackSeq": 3,
+            "x": 3,
+            "z": -3,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 3
+          },
+          {
+            "slot": 4,
+            "ackSeq": 4,
+            "x": 4,
+            "z": -4,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 4
+          },
+          {
+            "slot": 5,
+            "ackSeq": 5,
+            "x": 5,
+            "z": -5,
+            "yaw": 0,
+            "pitch": 0,
+            "flags": 5
+          }
+        ],
+        "meta": [],
+        "events": []
+      }
+    },
+    {
+      "base64": "BgAAAwAAAQAAAA==",
+      "decoded": {
+        "flags": 6,
+        "tick": 3,
+        "secondsLeft": 0,
+        "generation": 1,
+        "players": [],
+        "meta": [],
+        "events": []
+      }
+    }
+  ]
+}

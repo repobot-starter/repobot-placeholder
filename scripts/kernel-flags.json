@@ -1,0 +1,21 @@
+{
+    "$comment": "Flags that keep something superseded working for a while (architecture rule 4: replace means delete). Each names its owner and an expiry date, and an expired flag fails CI (scripts/kernel-flags.test.mjs): by then the PR that deletes what it keeps must have landed, flag included.",
+    "flags": [
+        {
+            "name": "liveKeyedTopics",
+            "env": "LIVE_KEYED_TOPICS",
+            "owner": "live rooms (DESIGN-live-game-loop rev 3)",
+            "expires": "2027-01-20",
+            "keeps": [
+                "the GraphQL liveTicket mutation and its phone operations",
+                "liveService.publishData and liveService.mintTicket",
+                "useLive, LiveClient and liveTicketSession (web)",
+                "LiveClient, LiveTransport, LiveView and LiveEffect (iOS, Android)",
+                "the keyed topic rules in LiveTopics.ts"
+            ],
+            "replacement": "live.query (tables), live.room and room.publish (rooms and channels): spaceboy api live-game",
+            "deleteWhen": "7 days with zero liveTicket calls; tracked in repobot-starter/repobot-tmp-base#116",
+            "off": "LIVE_KEYED_TOPICS=off refuses liveTicket and publishData now, to prove an app no longer needs them"
+        }
+    ]
+}

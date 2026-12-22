@@ -1,0 +1,33 @@
+import { expect } from "chai"
+import { liveRoomCapacity, simulateLiveRoom } from "../../src/Services/Live/LiveRoomTesting.js"
+import { {{camel}}Room } from "../../src/Services/Rooms/{{Pascal}}Room.js"
+
+/**
+ * The {{name}} room (src/Services/Rooms/{{Pascal}}Room.ts): its frames fit its
+ * cap (so a field added later cannot freeze matches on the relay), and a
+ * match plays on a fake clock. Keep it green when you change the room.
+ */
+describe("{{name}} room", function () {
+    it("can never send a frame over snapshotBytes, and fits free development", function () {
+        const capacity = liveRoomCapacity({{camel}}Room)
+        expect(capacity.worstCaseBytes, "the largest frame the declared fields make").to.be.at.most(
+            {{camel}}Room.snapshotBytes,
+        )
+        expect(capacity.freeDevelopmentRooms, "rooms of this size at once on free development").to.be.at.least(1)
+    })
+
+    it("plays a match: inputs move players and every frame fits", async function () {
+        const match = await simulateLiveRoom({{camel}}Room, {
+            seconds: 3,
+            players: [
+                { userId: "player-1", input: (tick) => ({ dx: 1, dz: 0, shoot: tick % 10 === 0 }) },
+                { userId: "player-2", input: () => ({ dx: 0, dz: 1, shoot: false }) },
+            ],
+        })
+        expect(match.frames.length).to.be.at.least(3 * {{camel}}Room.hz - 2)
+        expect(match.maxChargedBytes).to.be.at.most({{camel}}Room.snapshotBytes)
+        expect(match.logs.filter((line) => line.includes("threw"))).to.deep.equal([])
+        const [first] = match.view!.players as { x: number }[]
+        expect(first!.x).to.be.greaterThan(0)
+    })
+})

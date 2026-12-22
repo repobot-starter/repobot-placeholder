@@ -1,0 +1,17 @@
+import { {{imports}} } from "drizzle-orm/pg-core"
+import { baseTable } from "../BaseTable.js"
+
+/**
+ * The {{table}} table. The SQL is the source of truth, in
+ * migrations/{{migration}};
+ * this mirror must match it exactly (CI's drift check compares them).
+ * Change the table with a new migration (`spaceboy add migration <what>`),
+ * then edit this file to match.
+ */
+export const {{tableVar}} = baseTable(
+    "{{table}}",
+    {{columns}},{{extraConfig}}
+)
+
+export type {{entity}} = typeof {{tableVar}}.$inferSelect
+export type New{{entity}} = typeof {{tableVar}}.$inferInsert
